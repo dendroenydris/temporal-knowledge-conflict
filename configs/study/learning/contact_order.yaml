@@ -1,0 +1,20 @@
+# Contact order with identifier answers: which of two learned records the model met first / most recently, closed
+# book and with a visible training log; ZS and DEMO practice forks. Block 1 decides the dose on record recall (dose
+# 12, one escalation to 18); the other blocks and the forks run only at an acquired dose. Llama 3 8B Instruct,
+# six blocks.
+module: src.studies.learning
+name: contact_order
+design: contact_order
+stages: [run, estimate]
+inputs: {rows: null}
+blocks: [1, 2, 3, 4, 5, 6]
+limit_blocks: null
+units: {target: 32, practice: 16}   # per block; multiples of 16 (every cell, record order and identifier order alike)
+doses: [12, 18]                     # presentations per record: the trunk and its one escalation
+acquisition: {correctness: 0.90, validity: 0.95}   # block-1 record recall after the trunk
+recipe: {rank: 8, alpha: 16, dropout: 0.0, target_modules: [q_proj, v_proj], learning_rate: 3.0e-4, weight_decay: 0.0,
+         update_size: 4, max_grad_norm: 1.0}
+engine: {max_new: 64, batch: 16, score_batch: 16, checkpoint_every: 8}
+B: 10000
+seed: 20261121
+estimands: []

@@ -1,0 +1,14 @@
+module: src.reanalysis.conflict_share
+stages: [analyse]
+inputs:
+  rows:
+    - ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
+    - ${latest:${paths.output_dir}/study/cue_answers/${model.name}}/rows.jsonl
+    - ${paths.output_dir}/study/time_write/scan/${model.name}/rows.jsonl
+dated_forms: [year_first, year_last]
+cue_forms: [digit, words, F1a, F1b, F2]
+duplicate_cue: {year_last: digit}
+# own-time recovery (CL:88): treatment rows of arms marked own_time
+estimands: [elicited, recovered, either]
+B: 2000
+seed: 20261113

@@ -1,0 +1,4 @@
+# One pair, one block (size=one_unit).
+limit: 1
+B: 200
+adapters: {blocks: [1]}

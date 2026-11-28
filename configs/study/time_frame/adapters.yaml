@@ -1,0 +1,47 @@
+# Base-model time interface under adapters (merge 13): on same-history pairs of correctly answered year-last questions
+# with different holders, the donor's full state at the in / star / late layers, read on the base model and under the
+# LoRA adapters of the exposure-order blocks (acquisition, then NL or OL); pairs whose base and donor questions stay
+# correct under the adapter are eligible; native accuracy of each adapter. Resampled: the training block (subject
+# means within a block); the base model alone: the subject. The learned-fact panel (time_frames_on_order_adapters) is
+# dropped. Adapters: an exposure_order_internal run (block<b>/<adapter>/adapter.pt).
+# Run: python -m src.run study=time_frame/adapters model=llama3_8b
+module: src.studies.time_frame
+name: adapters
+stages: [run, estimate]
+inputs:
+  materials: ["${paths.data_dir}/rebound/sample", "${paths.data_dir}/rebound/census_remainder"]
+  labels: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
+  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}   # sites
+  adapters: ${latest:${paths.output_dir}/study/order/${model.name}}
+  rows: null
+name_caches: ["${paths.data_dir}/metadata/names/holder.json",
+              "${paths.data_dir}/metadata/names/lenient.json"]
+form: year_last
+forms:
+  year_last: {template: P1}
+pairs: {key: rq1-subspace-20261024, quota: {}}
+sites: null            # from the frames run
+adapters:
+  sites: [in, star, late]
+  per_base: 2
+  blocks: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+  names: [acquisition, NL, OL]
+  lora_init: 20261023
+  recipe: {rank: 8, alpha: 16, dropout: 0.0, target_modules: [q_proj, v_proj], learning_rate: 3.0e-4, weight_decay: 0.0,
+           update_size: 4, max_grad_norm: 1.0}
+max_new: 24
+batch: 64
+limit: null
+B: 10000
+seed: 20261114
+estimands:
+  # CL:105: full-state hit at the main layer (L23) per adapter and on the base model; acquisition - base and NL - acquisition at the late layer (L28)
+  - {name: frame_hits, value: hit:MT, arm: {arm: full@star, adapter: [acquisition, NL, OL]}, by: [adapter],
+     where: adapter_eligible, unit: block, within: [subject]}
+  - {name: base_hits, value: hit:MT, arm: {arm: full@star, adapter: base}, where: base_eligible}
+  - {name: acquisition_minus_base, value: hit:MT, statistic: difference, arm: {arm: full@late, adapter: acquisition},
+     against: {arm: full@late, adapter: base}, where: adapter_eligible, unit: block, within: [subject]}
+  - {name: nl_minus_acquisition, value: hit:MT, statistic: difference, arm: {arm: full@late, adapter: NL},
+     against: {arm: full@late, adapter: acquisition}, where: adapter_eligible, unit: block, within: [subject]}
+  - {name: native_accuracy, value: hit:gold, arm: {arm: native, adapter: [acquisition, NL, OL]}, by: [adapter],
+     unit: block, within: [subject]}

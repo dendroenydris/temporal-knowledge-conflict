@@ -1,0 +1,17 @@
+name: ministral3_8b
+adapter: ministral
+checkpoint: mistralai/Ministral-3-8B-Instruct-2512-BF16
+revision: f6fae9795746f63c9be8344932f01275f3c63734
+dtype: bfloat16
+attn_implementation: eager
+device: cuda
+local_files_only: false
+seed: 104
+n_layers: 34
+system_message: ""            # an explicit empty system turn keeps the template's dated default system prompt out
+chat_template_kwargs: {}
+tokenizer_kwargs: {fix_mistral_regex: true}
+end_of_turn_id: 2             # </s>
+stop_token_ids: [2]
+forbidden_input_ids: [10, 12, 13, 24, 25]       # image and multimodal control tokens
+forbidden_generated_ids: [10, 12, 13, 24, 25]

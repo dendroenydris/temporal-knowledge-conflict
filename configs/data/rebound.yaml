@@ -1,0 +1,15 @@
+# The materials rebound to the support tiers: same prompts, answer side (gold, eligibility, applicability,
+# historical holders, valid recognition pairs) from the support file, with the support step's dictionary.
+step: rebound
+materials_dir: ${paths.data_dir}/materials
+support_dir: ${paths.data_dir}/support
+support_name: wikidata_layer1_1990_2024.v3.jsonl
+output_dir: ${paths.data_dir}/rebound
+selections: [sample, census_remainder, below_threshold]
+tier: incumbent                          # open-ended incumbents count as applicable
+contract_version: temporal-v3-layer1-3   # alias policy of the holder catalog (as in the support step)
+
+# Subjects whose prompt surface is unusable (src/data/excluded_subjects.py): their rows are dropped from every schedule,
+# inventory and ledger after rebinding (the unasked-holder list keeps their states). Their rebound inventory and annual
+# rows are written to excluded-candidate-inventory.jsonl and excluded-annual-schedule.jsonl: candidates and donor
+# histories other plans may still draw.

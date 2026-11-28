@@ -1,0 +1,22 @@
+# Labelling sample of the dated census answers that name no identity of the fact set (unsupported_name): per form
+# the first n in seeded hash order with the history's holders and tenures. Join conclusions by sample_id
+# in reanalysis/answer_classes (RS:66). Run: python -m src.run study=answers/label_sample model=<model>
+module: src.studies.answer_formats
+name: label_sample
+stages: [sample]
+
+inputs:
+  known: "${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl"
+  support: "${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl"
+  # holder names shown on the labelling sheet (as time_indexed_qa conflicts.catalog_name_caches)
+  name_caches: ["${paths.data_dir}/metadata/names/lenient.json",
+                "${paths.data_dir}/metadata/names/conflict.json"]
+
+forms_config: configs/prompts/questions.yaml
+forms: [year_first, year_last]
+sample:
+  n: 50                            # per form
+  overlap_n: 10                    # per form, labelled twice
+  # order key sha256("<date_key>|<model key>|<template>|unresolved|<prompt_id>"); opaque seed values
+  date_key: "20261103"
+draw_key: null

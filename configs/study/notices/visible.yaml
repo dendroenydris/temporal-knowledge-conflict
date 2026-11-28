@@ -1,0 +1,62 @@
+# Read learned registry records with or without the later notice in context (RC:87; RS:39, RS:62; CL:108).
+# Families 1 and 3 are distinct wordings.
+module: src.studies.notices
+name: visible
+mode: visible
+stages: [plan, run, estimate]
+inputs: {rows: null, acquisition: null, forks: null}
+worlds: [correction, appointment]
+phase: development
+notice_repeats: 4
+blocks: [1, 2, 3, 4]
+limit_blocks: null
+limit: null          # histories per block
+fit_updates: {acquisition: 384, repair: 384, fork: 192, archive: 96, notice_version: null}
+visible:             # world: readers
+  correction: [base, acquisition, fork-CORRECT, fork-CHANGE]
+  appointment: [base, acquisition]
+score_batch: 16
+recipe: {rank: 8, alpha: 16, dropout: 0.0, target_modules: [q_proj, v_proj], learning_rate: 3.0e-4, weight_decay: 0.0,
+         update_size: 4, max_grad_norm: 1.0}
+B: 10000
+seed: 20261023
+estimands:
+  # D = CORRECT - CHANGE (RC:87: base, full-visible), C = CLAIM - CHANGE, W = RETRACTION - CLAIM, R = RETRACTION - CHANGE
+  - {name: D_ctx, value: hit:B, statistic: difference, unit: block, by: [model, form, adapter, context],
+     arm: {world: correction, arm: CORRECT, family: [1, 3], question: past_truth_1992},
+     against: {world: correction, arm: CHANGE, family: [1, 3], question: past_truth_1992}}
+  - {name: C_ctx, value: hit:B, statistic: difference, unit: block, by: [model, form, adapter, context],
+     arm: {world: correction, arm: CORRECTION_CLAIM, family: [1, 3], question: past_truth_1992},
+     against: {world: correction, arm: CHANGE, family: [1, 3], question: past_truth_1992}}
+  - {name: W_ctx, value: hit:B, statistic: difference, unit: block, by: [model, form, adapter, context],
+     arm: {world: correction, arm: RETRACTION, family: [1, 3], question: past_truth_1992},
+     against: {world: correction, arm: CORRECTION_CLAIM, family: [1, 3], question: past_truth_1992}}
+  - {name: R_ctx, value: hit:B, statistic: difference, unit: block, by: [model, form, adapter, context],
+     arm: {world: correction, arm: RETRACTION, family: [1, 3], question: past_truth_1992},
+     against: {world: correction, arm: CHANGE, family: [1, 3], question: past_truth_1992}}
+  # RS:62: C and W with the 64 histories of the four blocks resampled
+  - {name: C_ctx_by_history, value: hit:B, statistic: difference, unit: subject, by: [model, form, adapter, context],
+     arm: {world: correction, arm: CORRECTION_CLAIM, family: [1, 3], question: past_truth_1992},
+     against: {world: correction, arm: CHANGE, family: [1, 3], question: past_truth_1992}}
+  - {name: W_ctx_by_history, value: hit:B, statistic: difference, unit: subject, by: [model, form, adapter, context],
+     arm: {world: correction, arm: RETRACTION, family: [1, 3], question: past_truth_1992},
+     against: {world: correction, arm: CORRECTION_CLAIM, family: [1, 3], question: past_truth_1992}}
+  # the learned forks' closed-book reference and the notice's effect beyond it (Gap)
+  - {name: D_closed, value: hit:B, statistic: difference, unit: block, by: [model, form, adapter],
+     arm: {world: correction, context: none, arm: CORRECT, family: 0, question: past_truth_1992},
+     against: {world: correction, context: none, arm: CHANGE, family: 0, question: past_truth_1992}}
+  - {name: Gap, value: hit:B, statistic: unit_difference, unit: block, by: [model, form, adapter],
+     arm: [{world: correction, context: notice-only, arm: CORRECT, family: [1, 3], question: past_truth_1992},
+           {world: correction, context: notice-only, arm: CHANGE, family: [1, 3], question: past_truth_1992}],
+     against: [{world: correction, context: none, arm: CORRECT, family: 0, question: past_truth_1992},
+               {world: correction, context: none, arm: CHANGE, family: 0, question: past_truth_1992}]}
+  # appointment world: D3 = ARCHIVE - UPDATE, R3 = RESCINDED - UPDATE
+  - {name: D3_ctx, value: hit:B, statistic: difference, unit: block, by: [model, form, adapter, context],
+     arm: {world: appointment, arm: ARCHIVE, family: [1, 3], question: truth_2007},
+     against: {world: appointment, arm: UPDATE, family: [1, 3], question: truth_2007}}
+  - {name: R3_ctx, value: hit:B, statistic: difference, unit: block, by: [model, form, adapter, context],
+     arm: {world: appointment, arm: RESCINDED, family: [1, 3], question: truth_2007},
+     against: {world: appointment, arm: UPDATE, family: [1, 3], question: truth_2007}}
+  # the operative-claim probe: under RETRACTION the adapters still take B to be in force (.73-.98)
+  - {name: operative_claim_B, value: hit:B, unit: block, by: [model, form, adapter, context, arm],
+     arm: {world: correction, family: [1, 3], question: operative_claim}}

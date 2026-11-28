@@ -1,0 +1,32 @@
+# Appendix B.6, “The write on induced time errors”: recovery after a requested-time write vs a matched dose.
+module: src.studies.time_write_calibration
+name: misresolution_calibration
+stages: [roster, run, estimate]
+inputs:
+  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}
+  decoder: ${latest:${paths.output_dir}/study/frame_year/${model.name}}/decoder.json
+  support: ${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl
+  rows: null
+  scores: null
+early_block: 0
+roster_seed: 20261130-misresolution-calibration
+dose_seed: 104
+margin_limit: 1.0
+batch: 1
+max_new: 24
+limit: null
+B: 10000
+seed: 20261023
+estimands:
+  - &scheduled {name: scheduled, value: column:scheduled, statistic: count, arm: sham, unit: unit, by: [model, form]}
+  - &induced {name: induced, value: column:induction, arm: induced, by: [model, form]}
+  - &repair {name: repair_gold, value: column:repair_gold, arm: repair, where: successful_induction, by: [model, form]}
+  - &control {name: dose_gold, value: column:repair_gold, arm: repair~dose, where: matched_induction, by: [model, form]}
+  - &alone {name: repair_only, value: column:repair_only, arm: repair, where: matched_induction, by: [model, form]}
+  - &shift {name: decoder_shift, value: column:decoded_shift, arm: induced, by: [model, form]}
+  - {<<: *scheduled, by: [model, form, stratum]}
+  - {<<: *induced, by: [model, form, stratum]}
+  - {<<: *repair, by: [model, form, stratum]}
+  - {<<: *control, by: [model, form, stratum]}
+  - {<<: *alone, by: [model, form, stratum]}
+  - {<<: *shift, by: [model, form, stratum]}

@@ -1,0 +1,12 @@
+# The band of the layer-site calibration: site_scan on the development pool (subjects below the popularity
+# threshold), the best_window rule on the read positions before the final token.
+defaults:
+  - /study/time_route/site_scan@_here_
+  - _self_
+name: site_band
+inputs:
+  materials: ["${paths.data_dir}/materials/below_threshold"]
+  labels: null         # the development pool has no answer labels: pairs from the questions, natives requalify
+known: false
+spans: [nonfinal]
+site_rules: [best_window]

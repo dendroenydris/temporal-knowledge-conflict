@@ -1,0 +1,18 @@
+name: qwen35_4b
+adapter: qwen_hybrid
+checkpoint: Qwen/Qwen3.5-4B
+revision: 851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a
+dtype: bfloat16
+attn_implementation: eager
+device: cuda
+local_files_only: false
+seed: 104
+n_layers: 32
+system_message: null
+chat_template_kwargs: {enable_thinking: false}
+tokenizer_kwargs: {}
+end_of_turn_id: 248046        # <|im_end|>
+stop_token_ids: [248044, 248046]
+# vision, video and thinking-mode tokens
+forbidden_input_ids: [248053, 248054, 248055, 248056, 248057, 248070, 248071, 248072, 248073, 248074, 248075, 248076]
+forbidden_generated_ids: [248053, 248054, 248055, 248056, 248057, 248068, 248069, 248070, 248071, 248072, 248073, 248074, 248075, 248076]

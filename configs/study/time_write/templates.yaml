@@ -1,0 +1,52 @@
+# CL:75: cross-template write, year-map agreement, and Z transplant.
+module: src.studies.template_scan
+name: templates
+stages: [run, estimate]
+B: 10000
+seed: 20261023
+
+inputs:
+  rows: null
+  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}
+  year_last_scan_rows: ${latest:${paths.output_dir}/study/scan/${model.name}}/rows.jsonl
+  known: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
+  support: "${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl"   # inventory scoring; null: none
+
+limit: null   # first n subjects per host kind
+max_new: 24
+batch: 96
+donor_key: rq1-subspace-20261024   # seed key of the donor order at a written year
+name_caches: ["${paths.data_dir}/metadata/names/holder.json",
+              "${paths.data_dir}/metadata/names/lenient.json"]
+inventory:
+  name_caches: ["${paths.data_dir}/metadata/names/lenient.json",
+                "${paths.data_dir}/metadata/names/conflict.json"]
+frame_layers: {in: 16, star: 23, late: 28}
+frame_band: [10, 12, 14, 16, 18, 20, 22]
+plan_key: llama3
+
+# offsets from the host's query year c; a point is kept where c + d is a scan year
+schedule:
+  name: template-r1
+  window: {k: {h4: 6}}           # discordant-host scan window c +- k (history years only)
+  dose: {h4: [0, -2, 2]}
+  rand: {h4: [-2, 2]}
+  slot_b: {ne: [-2, 2], h4: [-2, 2]}
+  o2: [0, -2, 2]                 # cross-template points
+  z: [-2, 2]                     # Z swap points
+
+estimands:
+  - {name: cross_template_write, value: column:value, arm: cross_write, by: [model, form, source_form]}
+  - {name: map_agreement, value: column:value, arm: map_agreement, by: [model, form, host_kind]}
+  - {name: slot_agreement, value: column:value, arm: slot_agreement, by: [model, form, host_kind]}
+  - {name: slot_minus_map_agreement, value: column:value, arm: slot_minus_map_agreement, by: [model, form, host_kind]}
+  - {name: shifted_map_disagreement, value: column:value, arm: {arm: ["map_shift:-1", "map_shift:+1"]},
+     by: [model, form, host_kind, arm]}
+  - {name: susceptibility, value: column:value, arm: {arm: [dose, rand, orth]}, by: [model, form, stratum, arm]}
+  - {name: native_top_margin, value: column:top_margin, arm: native, by: [model, form, stratum]}
+  - {name: native_abs_margin, value: column:value, arm: native, by: [model, form, stratum]}
+  - {name: native_pair_margin, value: {margin: [p0, p1]}, arm: native, by: [model, form, stratum]}
+  - {name: common_donor_agreement, value: column:value, arm: common_donor_agreement, by: [model, form]}
+  - {name: z_transplant, value: column:value, arm: z_transplant, by: [model, form, source_form]}
+  - {name: z_transplant_minus_control, value: column:value, statistic: difference, arm: z_transplant, against: z_control,
+     by: [model, form, source_form]}

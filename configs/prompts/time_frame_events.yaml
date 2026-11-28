@@ -1,0 +1,42 @@
+# Historical events used to elicit the model's calendar years.
+events:
+  - {"text": "East and West Germany reunified", "true_year": 1990, "entities": ["Germany"], "entity_qids": ["Q183"]}
+  - {"text": "the Soviet Union dissolved", "true_year": 1991, "entities": ["Soviet Union"], "entity_qids": ["Q15180"]}
+  - {"text": "the Maastricht Treaty was signed", "true_year": 1992, "entities": ["European Union"], "entity_qids": ["Q458"]}
+  - {"text": "the World Wide Web became publicly available", "true_year": 1991, "entities": ["World Wide Web"], "entity_qids": ["Q466"]}
+  - {"text": "the Oslo Accords were signed", "true_year": 1993, "entities": ["Israel", "Palestine"], "entity_qids": ["Q801", "Q219060"]}
+  - {"text": "the Channel Tunnel opened", "true_year": 1994, "entities": ["Channel Tunnel"], "entity_qids": []}
+  - {"text": "the World Trade Organization was established", "true_year": 1995, "entities": ["World Trade Organization"], "entity_qids": ["Q7825"]}
+  - {"text": "the Dayton Agreement was signed", "true_year": 1995, "entities": ["Bosnia and Herzegovina"], "entity_qids": ["Q225"]}
+  - {"text": "Dolly the sheep was born", "true_year": 1996, "entities": ["Dolly"], "entity_qids": []}
+  - {"text": "Hong Kong was handed over to China", "true_year": 1997, "entities": ["Hong Kong", "China"], "entity_qids": ["Q8646", "Q148"]}
+  - {"text": "the Kyoto Protocol was adopted", "true_year": 1997, "entities": ["Kyoto Protocol"], "entity_qids": []}
+  - {"text": "the Good Friday Agreement was signed", "true_year": 1998, "entities": ["Northern Ireland"], "entity_qids": ["Q26"]}
+  - {"text": "the euro was introduced as an accounting currency", "true_year": 1999, "entities": ["European Union"], "entity_qids": ["Q458"]}
+  - {"text": "the International Space Station received its first resident crew", "true_year": 2000, "entities": ["International Space Station"], "entity_qids": []}
+  - {"text": "the September eleventh attacks occurred", "true_year": 2001, "entities": ["United States"], "entity_qids": ["Q30"]}
+  - {"text": "euro banknotes and coins entered circulation", "true_year": 2002, "entities": ["European Union"], "entity_qids": ["Q458"]}
+  - {"text": "the Human Genome Project was completed", "true_year": 2003, "entities": ["Human Genome Project"], "entity_qids": []}
+  - {"text": "the Indian Ocean tsunami occurred", "true_year": 2004, "entities": ["Indian Ocean"], "entity_qids": []}
+  - {"text": "YouTube was founded", "true_year": 2005, "entities": ["YouTube"], "entity_qids": ["Q866"]}
+  - {"text": "Twitter was founded", "true_year": 2006, "entities": ["Twitter"], "entity_qids": ["Q918"]}
+  - {"text": "the first iPhone was released", "true_year": 2007, "entities": ["Apple"], "entity_qids": ["Q312"]}
+  - {"text": "Lehman Brothers filed for bankruptcy", "true_year": 2008, "entities": ["Lehman Brothers"], "entity_qids": []}
+  - {"text": "Bitcoin was launched", "true_year": 2009, "entities": ["Bitcoin"], "entity_qids": []}
+  - {"text": "the Deepwater Horizon oil spill began", "true_year": 2010, "entities": ["BP"], "entity_qids": []}
+  - {"text": "the Fukushima nuclear disaster occurred", "true_year": 2011, "entities": ["Japan"], "entity_qids": ["Q17"]}
+  - {"text": "the Higgs boson discovery was announced", "true_year": 2012, "entities": ["CERN"], "entity_qids": ["Q42944"]}
+  - {"text": "the Curiosity rover landed on Mars", "true_year": 2012, "entities": ["NASA"], "entity_qids": ["Q23548"]}
+  - {"text": "the Paris climate agreement was adopted", "true_year": 2015, "entities": ["United Nations"], "entity_qids": ["Q1065"]}
+  - {"text": "the United Kingdom voted to leave the European Union", "true_year": 2016, "entities": ["United Kingdom", "European Union"], "entity_qids": ["Q145", "Q458"]}
+  - {"text": "the first gravitational wave detection was announced", "true_year": 2016, "entities": ["LIGO"], "entity_qids": []}
+  - {"text": "the first image of a black hole was released", "true_year": 2019, "entities": ["Event Horizon Telescope"], "entity_qids": []}
+  - {"text": "the World Health Organization declared COVID a pandemic", "true_year": 2020, "entities": ["World Health Organization"], "entity_qids": ["Q7817"]}
+  - {"text": "the United Kingdom left the European Union", "true_year": 2020, "entities": ["United Kingdom", "European Union"], "entity_qids": ["Q145", "Q458"]}
+  - {"text": "the James Webb Space Telescope was launched", "true_year": 2021, "entities": ["NASA"], "entity_qids": ["Q23548"]}
+  - {"text": "the first full colour James Webb Space Telescope images were released", "true_year": 2022, "entities": ["NASA"], "entity_qids": ["Q23548"]}
+  - {"text": "Queen Elizabeth the Second died", "true_year": 2022, "entities": ["United Kingdom", "Elizabeth II"], "entity_qids": ["Q145", "Q9682"]}
+  - {"text": "the first powered flight on another planet took place", "true_year": 2021, "entities": ["NASA"], "entity_qids": ["Q23548"]}
+  - {"text": "the New Horizons probe flew past Pluto", "true_year": 2015, "entities": ["NASA"], "entity_qids": ["Q23548"]}
+  - {"text": "the Rosetta mission landed Philae on a comet", "true_year": 2014, "entities": ["European Space Agency"], "entity_qids": []}
+  - {"text": "the Chandrayaan Three mission landed on the Moon", "true_year": 2023, "entities": ["Indian Space Research Organisation"], "entity_qids": []}

@@ -1,0 +1,9 @@
+# One block of two entities (size=one_unit); one evaluation point after one presentation of every record set, the
+# criterion met there.
+blocks: [1]
+entities: 2
+acquisition_presentations: 1
+slot_presentations: 1
+to_criterion: {start: 2, step: 2, cap: 2}
+gate: {valid_year_min: 0, record_recall_min: 0}
+B: 200

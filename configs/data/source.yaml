@@ -1,0 +1,27 @@
+# Live refresh of the thesis subject and property inventory.
+step: source
+inventory: ${paths.root}/configs/data/live-facts.txt
+output_dir: ${paths.data_dir}/live
+source:
+  kind: live
+  api_url: https://www.wikidata.org/w/api.php
+  user_agent: temporal-knowledge-conflict/1.0 (https://github.com/dendroenydris/temporal-knowledge-conflict)
+  min_interval_s: 1.0
+  batch_size: 50
+  maxlag: 5
+  year_start: 1990
+  year_end: 2024
+  properties:
+    P102: [member of political party, politics]
+    P1037: [director / manager, corporate]
+    P108: [employer, corporate]
+    P127: [owned by, corporate]
+    P1308: [officeholder, politics]
+    P169: [chief executive officer, corporate]
+    P286: [head coach, sports]
+    P35: [head of state, politics]
+    P463: [member of organisation, org]
+    P488: [chairperson, politics]
+    P54: [member of sports team, sports]
+    P6: [head of government, politics]
+    P749: [parent organisation, corporate]

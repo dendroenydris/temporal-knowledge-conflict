@@ -1,0 +1,42 @@
+# The subject-state transplant under edge cuts, with a development window and confirmation fits.
+module: src.studies.time_route_episodes
+name: episode_witness
+stages: [plan, run, estimate]
+
+inputs:
+  materials: null            # null: <run>/materials
+
+materials:
+  fits: [1, 2, 3, 4]         # the first is the development fit
+  recurrent: 32
+  non_recurrent: 32
+  seeds: {material: 74000, order: 92000, training: 82000}   # plus the fit number
+  seed_key: llama3           # part of the random-direction seed key
+
+limit: null                  # first N histories per fit
+
+run:
+  updates: 1920
+  escalation_updates: 2880   # one longer fit when acquisition fails (null: none)
+  layer_step: 2              # development profile on every second layer
+  max_new: 24
+
+recipe:
+  rank: 16
+  alpha: 32
+  dropout: 0.0
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+  learning_rate: 2.0e-4
+  weight_decay: 0.0
+  update_size: 16
+  max_grad_norm: 1.0
+  warmup_updates: 40
+  microbatch_size: 8
+  padded_length: 0
+  adapters_in_base_dtype: true
+
+analysis:
+  acquisition_share: 0.70    # of recurrent and of non-recurrent histories seal-qualified
+  base_max: 0.05             # base-model correct share per read
+  seed: 20261023
+  B: 10000

@@ -1,0 +1,48 @@
+# Remove time at the chat tail using a frame from the other subject fold or using the selected year heads.
+# Also compare frames fitted inside selected and random heads' write spaces on the unrestricted frame's schedule.
+# Head edits need eager softmax attention: model.attn_implementation=eager.
+module: src.studies.time_frame
+name: removal
+stages: [fit, run, estimate]
+inputs:
+  materials: ["${paths.data_dir}/rebound/sample", "${paths.data_dir}/rebound/census_remainder"]
+  labels: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
+  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}   # frames, sites and pairs
+  heads: ${latest:${paths.output_dir}/study/heads/${model.name}}/heads/selection.json   # time_route heads selection
+  rows: null
+name_caches: ["${paths.data_dir}/metadata/names/holder.json",
+              "${paths.data_dir}/metadata/names/lenient.json"]
+form: year_last
+forms:
+  year_last: {template: P1}
+pairs:
+  key: rq1-subspace-20261024
+  quota: {MT-change: 4, MT-noop: 3, S_TJ0: 2, S_T0J: 2, S_TJ4: 2, agree-change: 1}
+sites: null            # from the frames run
+heads: {name: S_PP, draws: 8}
+fit: {method: boundless, updates: 768, batch: 32, orthogonal_map: cayley, seed: 103, futility: false, check_seed: 104,
+      dev_subjects: 16, dev_limit: 150}
+frames:                # the unrestricted frame (frames run) and frames inside head write spaces (fitted here)
+  - {label: MT, site: star}
+  - {label: MT, site: star, restrict: [S_PP, random_set/0, random_set/1]}
+eval: {stratum: MT-change, per_recipient: 1}
+controls: {}
+full_state: null
+removal: {sites: [star, band], per_subject: 2, mean_rows: null}
+max_new: 24
+batch: 64
+limit: null
+B: 10000
+seed: 20261114
+estimands:
+  # CL:33: time answers removed, frame minus same-width random (star .159, band .362; M .031, Q .138), minus dose
+  - {name: frame_removal_minus_width, value: miss:M0, statistic: difference, arm: {arm: [ablate:MT@star, ablate:MT@band]},
+     against: "control:width", by: [arm], where: native_correct}
+  - {name: frame_removal_minus_dose, value: miss:M0, statistic: difference, arm: {arm: [ablate:MT@star, ablate:MT@band]},
+     against: "control:dose", by: [arm], where: native_correct}
+  # RS:94: the 8 year heads removed, minus layer-matched random head sets (L .49)
+  - {name: head_removal_minus_random, value: miss:M0, statistic: difference, arm: {arm: [heads:S_PP, heads:S_EAP]},
+     against: "control:random_set", by: [arm]}
+  # RS:90, CL:33: the frame inside the year heads' write space against the unrestricted frame and random head spans
+  - {name: head_span_minus_unrestricted, value: hit:MT, statistic: difference, arm: "MT@star:S_PP", against: "MT@star"}
+  - {name: head_span_minus_random_span, value: hit:MT, statistic: difference, arm: "MT@star:S_PP", against: "control:random_set"}

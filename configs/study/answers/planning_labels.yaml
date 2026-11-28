@@ -1,0 +1,34 @@
+# Native answers of each model to every question form about every state of the census materials (year-first,
+# year-last and undated questions, recall lists, recognition statements) and to the planning questions of the rebound
+# materials (year-last), in one pass: a question in both carries both label sets.
+# Estimates: the census wrong-period share per form and the handover displacement curves read by the wrong-period cause analysis.
+module: src.studies.answers
+name: planning_labels
+stages: [run, estimate, curves]
+inputs:
+  materials:
+    sample: ${paths.data_dir}/materials/sample
+    census_remainder: ${paths.data_dir}/materials/census_remainder
+  planning: ["${paths.data_dir}/rebound/sample", "${paths.data_dir}/rebound/census_remainder"]
+  support: ${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl
+  dictionary: ${paths.data_dir}/support/identity-dictionary.json
+  # answer names: the support tier's aliases; conflict taxonomy and holder surface scores: their own name responses
+  name_caches: ["${paths.data_dir}/metadata/names/holder.json", "${paths.data_dir}/metadata/names/lenient.json"]
+  conflict_names: ["${paths.data_dir}/metadata/names/conflict.json", "${paths.data_dir}/metadata/names/lenient.json"]
+  catalog_names: ["${paths.data_dir}/metadata/names/lenient.json", "${paths.data_dir}/metadata/names/conflict.json"]
+  rows: null           # estimate, curves: rows of another run (default: this run's)
+forms_config: configs/prompts/questions.yaml
+forms: [year_first, year_last, undated, recall, verify]
+planning_form: year_last
+tier: incumbent        # applicability of the asked year (data/history.py)
+answer_format: default
+max_new: {annual: 64, recall: 512}
+batch: 32
+limit: null            # subjects per selection, or a list of state ids
+recognition: {yes_at_least: 0.80, foil_yes_at_most: 0.20}
+B: 2000
+seed: 20261014
+estimands:
+  # census share of wrong-period answers by form, every subject weighted equally
+  - {name: wrong_period_share, statistic: ratio, value: {equals: [category, wrong_period]}, by: [model, form],
+     where: census, params: {normalize: true}}

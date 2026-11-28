@@ -1,0 +1,29 @@
+# Donor writes through the M_T frame (main layer and band) on wrong-period rows known at another time and on one
+# native-correct mirror row per subject: the asked time itself (same_time, RC:73; controls: a width-matched random
+# frame and its dose at the write's actual L2) and in-tenure years of the target holder (mid, far; controls: an
+# in-frame random direction and the random-frame dose). Mirror rows write the own tenure and the T_w holder's, at the
+# main layer with donor a only.
+module: src.studies.time_write
+name: writes
+stages: [run, estimate]
+inputs:
+  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}   # a time_frame interchange run
+  rows: null
+form: year_last     # the question form of the frames run (configs/prompts)
+hosts: [wrong_period_known, mirror]
+limit: null
+written:
+  same_time: {sites: [star, band], slots: [a, b], per_host: {mirror: {sites: [star], slots: [a]}}, controls: {width: [104], dose: [104]}}
+  mid: {sites: [star, band], slots: [a, b], per_host: {mirror: {sites: [star], slots: [a]}}, controls: {in_frame: [104], dose: [104]}}
+  far: {sites: [star, band], slots: [a, b], per_host: {mirror: {sites: [star], slots: [a]}}, controls: {in_frame: [104], dose: [104]}}
+B: 10000
+seed: 20261114
+estimands:
+  - {name: same_time_write_recovery, value: hit:gold, statistic: difference, where: has_time_w,
+     arm: {arm: same_time@star, source_unit: a, host_kind: wrong_period_known}, against: control:dose}
+  - {name: same_time_hit_gold, value: hit:gold, where: has_time_w, by: [arm],
+     arm: {arm: [same_time@star, same_time@star~dose], source_unit: a, host_kind: wrong_period_known}}
+  - {name: in_tenure_hit_gold, value: hit:gold, by: [arm], arm: {arm: [mid@star, far@star, mid@band, far@band], host_kind: wrong_period_known}}
+  - {name: in_tenure_minus_in_frame, value: hit:gold, statistic: difference, by: [arm],
+     arm: {arm: [mid@star, far@star, mid@band, far@band], host_kind: wrong_period_known}, against: control:in_frame}
+  - {name: corruption_hit_other, value: hit:corr, by: [arm], arm: {arm: [mid@star/other, far@star/other], host_kind: mirror}}

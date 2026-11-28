@@ -1,0 +1,5 @@
+# Four groups, two-update fits (size=one_unit).
+compound: {groups: 4, dev_groups: 1, clean: false}
+fit: {updates: 2, batch: 4, futility: false}
+limit: 2
+B: 200

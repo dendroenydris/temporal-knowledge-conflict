@@ -1,0 +1,49 @@
+# Whether the frozen year-last frames carry the asked time in other templates of the question: the M_T frames of the
+# interchange run (main layer and band) interchanged on the same pairs rendered as year-first (T1) and with a
+# rewritten instruction (T3), at each template's own read positions, against width-matched random frames and the dose.
+# Cells use the pairs executed under every template.
+module: src.studies.time_frame
+name: templates
+stages: [run, estimate]
+inputs:
+  materials: ["${paths.data_dir}/rebound/sample", "${paths.data_dir}/rebound/census_remainder"]
+  labels: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
+  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}   # frames, sites and pairs of the interchange run
+  rows: null
+name_caches: ["${paths.data_dir}/metadata/names/holder.json",
+              "${paths.data_dir}/metadata/names/lenient.json"]
+form: year_last        # the form the pairs are planned in
+forms:
+  year_last: {template: P1}
+  year_first: {template: P0, read: after_subject}
+  alt_instruction: {template: P1, instruction: " Answer with the name and nothing else."}
+run_forms: [year_last, year_first, alt_instruction]
+pairs:
+  key: rq1-subspace-20261024
+  quota: {MT-change: 4, MT-noop: 3, S_TJ0: 2, S_T0J: 2, S_TJ4: 2, agree-change: 1}
+sites: null            # from the frames run
+fit: {seed: 103}
+frames:
+  - {label: MT, site: [star, band]}
+controls: {width: [104], dose: [104]}
+full_state: null
+max_new: 24
+batch: 64
+limit: null
+B: 10000
+seed: 20261114
+estimands:
+  # RC:70 time_interchange_transfer: year_last band hit:M_T minus dose
+  - {name: time_interchange_transfer, value: hit:MT, statistic: difference, arm: {arm: MT@band, form: year_last},
+     against: "control:dose", where: [MT-change, every_form]}
+  # CL:35: band lift over the width-matched random frame per template; new template minus year_last; learned - dose
+  - {name: band_lift, value: hit:MT, statistic: difference, arm: MT@band, against: "control:width", by: [form],
+     where: [MT-change, every_form]}
+  - {name: year_first_minus_year_last, value: hit:MT, statistic: did, params: {across: [form]}, against: "control:width",
+     arm: [{arm: MT@band, form: year_first}, {arm: MT@band, form: year_last}], where: [MT-change, every_form]}
+  - {name: alt_instruction_minus_year_last, value: hit:MT, statistic: did, params: {across: [form]}, against: "control:width",
+     arm: [{arm: MT@band, form: alt_instruction}, {arm: MT@band, form: year_last}], where: [MT-change, every_form]}
+  - {name: star_minus_dose, value: hit:MT, statistic: difference, arm: MT@star, against: "control:dose", by: [form],
+     where: [MT-change, every_form]}
+  - {name: band_minus_dose, value: hit:MT, statistic: difference, arm: MT@band, against: "control:dose", by: [form],
+     where: [MT-change, every_form]}

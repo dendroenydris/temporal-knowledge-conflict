@@ -1,0 +1,24 @@
+# First exposure: which of two learned records a model met first, with the one met last held fixed. Practice-only
+# acquisition (checkpoint chosen across blocks on practice recall), eight target arms (four role schedules x two role
+# mappings; the schedule multiplier chosen across blocks on target recall), then first / last readouts and two
+# transfer families. Llama 3 8B Instruct, 12 blocks.
+module: src.studies.learning
+name: first_exposure
+design: first_exposure
+stages: [run, estimate]
+inputs: {rows: null}
+blocks: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+limit_blocks: null
+subjects: 16              # target units per block (and as many practice units)
+seeds: {material: 271000, training: 371000, sequence: 471000, transfer: 571000}   # + block
+acquisition: {checkpoints: [96, 192, 384, 768], threshold: 0.90, required_passes: 10}
+dose: {multipliers: [1, 2, 4, 8], threshold: 0.90, required_passes: 10}
+recipe: {rank: 8, alpha: 16, dropout: 0.0, target_modules: [q_proj, v_proj], learning_rate: 3.0e-4, weight_decay: 0.0,
+         update_size: 4, max_grad_norm: 1.0}
+engine: {max_new: 64, batch: 16, score_batch: 16, checkpoint_every: 32}
+B: 10000
+seed: 20261121
+estimands:
+  # share answering role B to "which came first" when the first role flips (RC:86, RS:38)
+  - {name: first_exposure_order, value: hit:B, statistic: difference, unit: block,
+     arm: {family: main, schedule: first_B_last_B, form: first}, against: {family: main, schedule: first_A_last_B, form: first}}

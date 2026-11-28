@@ -1,0 +1,34 @@
+# Decoder resolution on wrong-period rows (RS:119, CL:77): cross-fitted ridge_frame (reported default), pca_raw and
+# direction_raw (PLS1) decoders on scan captures; calibrated offset, W-directed offset, closer-to-WP share, MDE and
+# row-level SD.
+module: src.studies.time_read
+name: decoder_power
+mode: decoder_power
+stages: [run, estimate]
+inputs:
+  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}
+  rows: null
+  scores: null
+form: P1
+decoders: [ridge_frame, pca_raw, direction_raw]
+limit: null
+B: 10000
+seed: 20261114
+estimands:
+  - {name: o_tilde_wp_minus_correct, value: decoded:o_tilde, statistic: two_group_difference,
+     arm: {relation: wrong_period}, against: {relation: correct}, by: [source, arm, form]}
+  - {name: o_tilde_wp_minus_correct_mde, value: decoded:o_tilde, statistic: detectable,
+     arm: {relation: wrong_period}, against: {relation: correct}, by: [source, arm, form]}
+  - {name: w_directed_offset_wp, value: directed_offset:o_tilde, arm: {relation: wrong_period}, by: [source, arm, form]}
+  - {name: w_directed_offset_wp_mde, value: directed_offset:o_tilde, statistic: detectable,
+     arm: {relation: wrong_period}, by: [source, arm, form]}
+  - {name: w_directed_offset_wp_by_stratum, value: directed_offset:o_tilde, arm: {relation: wrong_period},
+     by: [source, arm, form, stratum]}
+  - {name: w_directed_offset_wp_by_stratum_mde, value: directed_offset:o_tilde, statistic: detectable,
+     arm: {relation: wrong_period}, by: [source, arm, form, stratum]}
+  - {name: closer_to_wp_share, value: closer_to_wp, arm: {relation: [wrong_period, correct]},
+     by: [source, arm, form, relation]}
+  - {name: closer_share_wp_minus_correct, value: closer_to_wp, statistic: two_group_difference,
+     arm: {relation: wrong_period}, against: {relation: correct}, by: [source, arm, form]}
+  - {name: row_level_sd, value: decoded:o_tilde, statistic: sd, arm: {relation: [wrong_period, correct]},
+     by: [source, arm, form, relation], params: {ddof: 1}}

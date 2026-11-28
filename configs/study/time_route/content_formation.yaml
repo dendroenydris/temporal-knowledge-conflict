@@ -1,0 +1,17 @@
+# Choose the carrier site and layer on the first-unit keeper experiment.
+module: src.studies.time_route_keeper
+name: content_formation
+design: formation
+stages: [materials, run]
+inputs: {units: null}
+materials:
+  splits: {dev: [16, 0], fit: [544, 0], eval: [96, 24]}
+  seeds: {dev: 202610251, fit: 202610252, eval: 202610253, eval_const: 202610254}
+  inner_dev: 32
+  seed_key: llama3
+limit: null
+layers: null
+max_new: 12
+batch: 64
+B: 10000
+seed: 20261023

@@ -1,0 +1,7 @@
+# Held-out year readout in the interchange band for the induced-error calibration.
+module: src.studies.time_read
+name: frame_year
+stages: [fit_frame_year]
+inputs:
+  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}
+batch: 32

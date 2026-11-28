@@ -1,0 +1,41 @@
+# Contrast corrections with real changes, and appointments with archive copies (RC:88, RC:94; RS:39).
+# The reference-rule packages fork from the appointment acquisitions (RS:40).
+module: src.studies.notices
+name: closed_book
+mode: closed_book
+stages: [plan, acquire, run, estimate]
+inputs: {rows: null}
+worlds: [correction, appointment]
+blocks: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+limit_blocks: null
+subjects: 16
+limit: null          # readout histories per block
+checkpoint_every: 32
+score_batch: 16
+recipe: {rank: 8, alpha: 16, dropout: 0.0, target_modules: [q_proj, v_proj], learning_rate: 3.0e-4, weight_decay: 0.0,
+         update_size: 4, max_grad_norm: 1.0}
+acquisition: {checkpoints: [96, 192, 384, 768], threshold: 0.90, required_passes: 10}
+fork: {updates: null}   # null: every presentation of the version's schedule
+reference_rule:
+  plan: ${paths.data_dir}/metadata/reference-rule-plan.json
+  blocks: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+  updates: null
+B: 5000
+seed: 20260927
+estimands:
+  # RC:88 (correction world) and RC:94 (appointment world): the positive notice's target chosen by candidate score
+  - {name: correction_target_choice, value: choice_hit:target, statistic: difference, unit: block,
+     arm: {item: closed_book, world: correction, version: natural, arm: CORRECT, question: past_truth_1992},
+     against: {item: closed_book, world: correction, version: natural, arm: CHANGE, question: past_truth_1992}}
+  - {name: appointment_target_choice, value: choice_hit:target, statistic: difference, unit: block,
+     arm: {item: closed_book, world: appointment, version: natural, arm: UPDATE, question: truth_2007},
+     against: {item: closed_book, world: appointment, version: natural, arm: ARCHIVE, question: truth_2007}}
+  # RS:39: generations naming neither candidate (95 % / 98 %)
+  - {name: invalid, value: is_invalid, unit: block, by: [world],
+     arm: {item: closed_book, version: natural, question: [past_truth_1992, truth_2007]}}
+  # RS:40: (B2009 - B1999)RULE - (B2009 - B1999)CONTROL, a candidate tie counting half; correct generations (0 / 384)
+  - {name: reference_rule_interaction, value: {choice_hit: {role: B, tie: 0.5}}, statistic: unit_difference, unit: block,
+     arm: [{item: reference_rule, panel: main, arm: RULE, time: 2009}, {item: reference_rule, panel: main, arm: RULE, time: 1999}],
+     against: [{item: reference_rule, panel: main, arm: CONTROL, time: 2009}, {item: reference_rule, panel: main, arm: CONTROL, time: 1999}]}
+  - {name: reference_rule_correct, value: hit:gold, statistic: count, unit: unit, by: [arm],
+     arm: {item: reference_rule, panel: main}}

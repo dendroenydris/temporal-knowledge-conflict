@@ -1,0 +1,4 @@
+# One recipient per panel and form, with the default wordings on the pinned cohort.
+limit: 1
+probe_subjects: 0
+B: 200

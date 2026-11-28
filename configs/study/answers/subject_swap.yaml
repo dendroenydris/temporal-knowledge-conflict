@@ -1,0 +1,19 @@
+# Holder support scores of the dated and undated questions about a mismatched subject of the same relation (seeded
+# draw among other subjects' histories), with the own subject's undated question; rows and scores for the support
+# reanalyses. Run: python -m src.run study=answers/subject_swap model=<model>
+module: src.studies.answer_followups
+name: subject_swap
+stages: [subject_swap]
+inputs:
+  known: "${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl"
+  support: ${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl
+  layer1: ${study.inputs.support}       # question surfaces of histories outside the materials
+  materials: ["${paths.data_dir}/rebound/sample", "${paths.data_dir}/rebound/census_remainder"]
+  name_caches: ["${paths.data_dir}/metadata/names/lenient.json", "${paths.data_dir}/metadata/names/conflict.json"]
+forms_config: configs/prompts/questions.yaml
+forms: {dated: year_last, undated: undated}
+draw_key: null
+answer_format: default
+window: [1990, 2024]
+limit: null
+rows_per_batch: 1024

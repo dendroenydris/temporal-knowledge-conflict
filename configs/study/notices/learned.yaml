@@ -1,0 +1,46 @@
+# Learned notices on four development blocks: the correction world's notices (correct, change, withdrawn correction)
+# and, after a repair of the original records, the appointment world's payload notices (archive copy, update), each
+# forked from the world's acquisition and read closed book at the middle and the end of the fork (CL:109).
+module: src.studies.notices
+name: learned
+mode: learned
+stages: [plan, acquire, run, estimate]
+inputs: {rows: null, acquisition: null}   # acquisition: a run whose sources/ hold the acquired adapters
+parts: [correction_notice, appointment_notice]
+worlds: []
+phase: development
+notice_repeats: 4
+blocks: [1, 2, 3, 4]
+limit_blocks: null
+acquisition_cap: 1536
+fit_updates: {acquisition: 384, repair: 384, fork: 192, archive: 96, notice_version: null}
+checkpoint_every: 8
+score_batch: 16
+recipe: {rank: 8, alpha: 16, dropout: 0.0, target_modules: [q_proj, v_proj], learning_rate: 3.0e-4, weight_decay: 0.0,
+         update_size: 4, max_grad_norm: 1.0}
+B: 10000
+seed: 20261023
+estimands:
+  # D, R, W: B shares of the arms' 1992 answers (all .000); the original holder A (.90-.96); directly trained
+  # practice subjects (.73-.88)
+  - {name: correction_D, value: hit:B, statistic: unit_difference, unit: block, within: [fork], by: [updates],
+     arm: {item: correction_notice, arm: CORRECT, question: past_truth_1992},
+     against: {item: correction_notice, arm: CHANGE, question: past_truth_1992}}
+  - {name: correction_R, value: hit:B, statistic: unit_difference, unit: block, within: [fork], by: [updates],
+     arm: {item: correction_notice, arm: RETRACTION, question: past_truth_1992},
+     against: {item: correction_notice, arm: CHANGE, question: past_truth_1992}}
+  - {name: correction_W, value: hit:B, statistic: unit_difference, unit: block, within: [fork], by: [updates],
+     arm: {item: correction_notice, arm: RETRACTION, question: past_truth_1992},
+     against: {item: correction_notice, arm: CORRECT, question: past_truth_1992}}
+  - {name: correction_A, value: hit:A, unit: block, within: [fork], by: [updates, arm],
+     arm: {item: correction_notice, arm: [CORRECT, CHANGE, RETRACTION], question: past_truth_1992}}
+  - {name: correction_practice, value: hit:gold, unit: block, within: [fork], by: [updates, arm],
+     arm: {item: correction_notice, arm: [CORRECT, CHANGE, RETRACTION], question: practice_truth}}
+  # appointment world: static readout after the repair (old .938, new .922), D3 (-.047), practice (.99 / 1.0)
+  - {name: repair_static, value: hit:gold, unit: block, by: [question],
+     arm: {item: appointment_notice, adapter: repair, question: [static_pc_old, static_pc_new]}}
+  - {name: appointment_D3, value: hit:B, statistic: unit_difference, unit: block, within: [fork], by: [updates],
+     arm: {item: appointment_notice, arm: ARCHIVE, question: truth_2007},
+     against: {item: appointment_notice, arm: UPDATE, question: truth_2007}}
+  - {name: appointment_practice, value: hit:gold, unit: block, within: [fork], by: [updates, arm],
+     arm: {item: appointment_notice, arm: [ARCHIVE, UPDATE], question: practice_truth}}

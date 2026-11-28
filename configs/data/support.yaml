@@ -1,0 +1,9 @@
+# Unpack the annual support tiers and extend the sample identity dictionary.
+step: support
+facts: ${paths.final_data}/facts.jsonl
+materials_dir: ${paths.data_dir}/materials/sample   # base identity dictionary; its candidate inventory scopes the holders
+output_dir: ${paths.data_dir}/support
+output_name: wikidata_layer1_1990_2024.v3.jsonl
+year_start: 1990
+year_end: 2024           # inclusive
+contract_version: temporal-v3-layer1-3   # recorded in the alias collision audit

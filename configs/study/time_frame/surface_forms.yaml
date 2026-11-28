@@ -1,0 +1,46 @@
+# Whether the M_T band frame carries the resolved time rather than the written year: donors whose written year l
+# differs from the year y they resolve to (offset phrases "s years after / before l", F1a / F1b; conflict donor conf
+# against its year-last twins at y, cal, and at l, lex), recipients with their own offset (F1-B), "It is ref ... k years
+# ago" (F2), event-anchored years without a digit (F4: conf, and its year-last twin cal), and digits in a non-temporal
+# role (lexrole), interchanged through the frozen band frame against the dose and a width-matched random frame
+# (CL:37, RS:87). The pair group is the unit, and the recipient subject is resampled.
+# To re-estimate saved rows, set study.stages=[estimate] and study.inputs.rows.
+module: src.studies.time_frame
+name: surface_forms
+stages: [run, estimate]
+inputs:
+  rows: null
+  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}
+  events: ${paths.root}/configs/prompts/time_frame_events.yaml
+probe_subjects: 48
+source_candidates: 6
+probe_max_new: 64
+max_new: 128
+batch: 16
+control_seed: 104
+requalify: true
+limit: null
+form: F4
+B: 10000
+seed: 20261114
+estimands:
+  # F1-A: D_conf - D_lex, D = (hit cal - hit lit) of the band frame minus that of the dose
+  - {name: conflict_minus_literal, statistic: did, value: {hit_difference: [cal, lit]}, by: [form],
+     arm: [{arm: MT@band, panel: F1A, variant: conf, stratum: resolved-answer-compatible},
+           {arm: MT@band, panel: F1A, variant: lex, stratum: resolved-answer-compatible}], against: "control:dose",
+     where: twins_complete}
+  # F1-B: the recipient's own offset is not added (hit cal - hit add)
+  - {name: resolved_minus_added, value: {hit_difference: [cal, add]},
+     arm: {arm: MT@band, panel: F1B, stratum: resolved-answer-compatible}}
+  # F4: event donors toward the model's year, minus the dose and minus their year-last twin
+  - {name: event_minus_dose, value: hit:model_year, statistic: difference, against: "control:dose",
+     arm: {arm: MT@band, panel: F4, variant: conf, stratum: resolved-answer-compatible}}
+  - {name: event_minus_twin, value: hit:model_year, statistic: difference,
+     arm: {arm: MT@band, panel: F4, variant: conf, stratum: resolved-answer-compatible},
+     against: {arm: MT@band, panel: F4, variant: cal}}
+  # F2: the resolved year over the reference offset (hit cal - hit refoff)
+  - {name: years_ago_resolved_minus_reference, value: {hit_difference: [cal, refoff]},
+     arm: {arm: MT@band, panel: F2ref, variant: conf, stratum: resolved-answer-compatible}}
+  # lexrole: the swap score of digits in a non-temporal role
+  - {name: lexical_role_swap, value: {hit_difference: [lit, lit_other]}, arm: {arm: MT@band, panel: lexrole},
+     where: slots_complete}

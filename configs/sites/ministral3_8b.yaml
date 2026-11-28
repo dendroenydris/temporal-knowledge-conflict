@@ -1,0 +1,6 @@
+# Ministral-3-8B: 13-layer window maximising the mean self-swap minus own-random effect on body tokens (start 19)
+n_layers: 34
+band: [19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+curve_layers: [0, 4, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+read_span: body_plus_final
+restoration_layers: [19, 25, 31]   # year restoration: band start, middle, end

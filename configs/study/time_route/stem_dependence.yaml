@@ -1,0 +1,30 @@
+# Stem dependence in leader histories whose leader returns (CL:43, CL:47): on the candidate-modulation materials, every
+# prompt of an evaluation unit (the recipient at four decades and undated; the permuted donors tp, cp, op at four
+# decades) runs with stem swaps (the stem states at every layer from a donor's stem), cuts of the stem's attention to
+# the record lines with matched header controls, the post-stem cut and its literal-stem positive control. Rows: one
+# unit per prompt; subject = the evaluation unit (resampled). Models with non-attention layers run the stem swaps only.
+module: src.studies.time_route_records
+name: stem_dependence
+stages: [donors, run, estimate]
+variant: stem_dependence
+inputs:
+  leader_records: ${latest:${paths.output_dir}/study/leader_records/${model.name}}   # materials.json, frames.json
+  materials: null      # null: the leader_records run's materials.json
+  templates: null      # answer templates; null: its frames.json
+  donors: null         # null: this run's donors.json
+  rows: null
+donor_pools: [dev, eval]
+pool: eval
+limit: null
+max_new: 32
+batch: 64
+B: 10000
+seed: 20261121
+estimands:
+  # CL:43: the stem's cut from the record lines leaves the answers (M 0.000); K2: the op stem moves the score toward
+  # the op tenure's line label over the line-keyed slot's
+  - {name: cut_minus_native, statistic: difference, value: hit:gold, arm: "cut:W-H", against: native, by: [model, form]}
+  - {name: op_stem_k2, statistic: difference, value: {margin: [lk, lS]}, arm: "stem:op", against: native, by: [model, form]}
+  # CL:47: total effect of the tp stem (departure from the recipient's holders); literal stem against its cut
+  - {name: tp_departure, statistic: difference, value: other:gold, arm: "stem:tp", against: native, where: dated, by: [model, form]}
+  - {name: literal_minus_cut, statistic: difference, value: hit:gold, arm: "pc:POST-H+literal", against: "cut:POST-H", by: [model, form]}

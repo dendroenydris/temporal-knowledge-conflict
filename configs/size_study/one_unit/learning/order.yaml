@@ -1,0 +1,7 @@
+# One block of two entities (size=one_unit); the next block's world is there for unrelated training.
+blocks: [1, 2]
+limit_blocks: 1
+entities: 2
+acquisition_presentations: 1
+slot_presentations: 1
+B: 200

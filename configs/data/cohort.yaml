@@ -1,0 +1,18 @@
+# Popularity frame over the full material census, and the stratified subject sample.
+step: cohort
+facts: ${paths.final_data}/facts.jsonl
+subjects: ${paths.final_data}/subjects.csv
+bundle_dir: ${paths.data_dir}/bundle
+output_dir: ${paths.data_dir}/cohort
+# Subjects kept out of every sample and cohort frame (pinned list).
+reserved_subjects: ${paths.root}/configs/data/reserved-subjects.txt
+
+threshold: 30                # median daily views must be strictly greater
+seed: 20261011
+per_stratum_target: 100
+total: 300
+
+# Census settings must match configs/data/materials.yaml (the frame is built from that census).
+# Opaque seed key and dictionary tag of the thesis run.
+foil_seed_key: sprint-20261010.A1.recognition
+dictionary_tag: sprint-20261010.A1.strict-v1

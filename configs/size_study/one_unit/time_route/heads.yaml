@@ -1,0 +1,6 @@
+# One unit (size=one_unit): one development and one confirmation pair, one head.
+limit: 2
+dev_n: 1
+top: 1
+draws: 1
+B: 200

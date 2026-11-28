@@ -1,0 +1,300 @@
+{"sample_id": "llama3_8b:year_first:ad92057456f73cac9a52d675df8525d7fcaca188c5646b5bfd85a6cfe9969b0e", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:ef19f9eff613dc44352c020afa1e2cf22aeede8ef6dad86a4aeba61ae40d73c4", "verdict": "same", "second_verdict": "same"}
+{"sample_id": "llama3_8b:year_first:676a7013d7bca1d4f023e849c8c76e88c8bdc13cc6d949cf68cd17189ae47108", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:7b8080856fd45442d53986597a03d82d6b12a0c100cdb7777eb405467028bf93", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:609efa16f31bc858ec863daa3ca075855b563210e9d0504fad542160b963ed11", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:a4e22e0ee65129cce64f3a3bc7907abaa7f91b3816fd8e47c2c6946f5f959471", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:50a576b4bf1403baab95d16dd80c1ff5cbfb4e8c8ea5dd4c893d51e40b940e85", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:a72fc3c98fa410d4f6c56566ed6fbafcadbe64f02bf25034e3a9915d7f7c20bd", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "C"}
+{"sample_id": "llama3_8b:year_first:31bbfb8c43c5dccac6e8c13b7d0384c9fdcbed25f5086e393ecf7311fe102299", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:9a0d21dae49765acab647f6dd80cf009ddc68cad3c03580d32cbbebaedd7aa01", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "B"}
+{"sample_id": "llama3_8b:year_first:bd01cb48dd0125460de3f596aaec2d1af34165685380849f8fca87f163ce754d", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:fb17546ea64d6c38097a7574d70455c6ce09010337dedfb410e9876ab2a4fd8a", "verdict": "other"}
+{"sample_id": "llama3_8b:year_first:7ac3197e5e6490df35271696b5412eb6037212d6e77da92f5a845c43881bae53", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:38fc433f567b89d9cf2596fba3cea67e340e82478e4ee2630da3327003143933", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:cfd586f41f499978af38fd6195da81e3cdb85c376d9f1f7f3f5da45fa4a617b1", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:c7fd9b968997452a88484f6fb2943c548bbf1f488f05b38b95e7793012ba98a2", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:f200ec89309e4a9c4a4689fa57b918a40042f6117ca1a7519a8711504a4cd5c0", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "llama3_8b:year_first:77575680dbbf1644ca5a0a568d3f8c5ed93147b710ce04b9bc283188dfdf225f", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "llama3_8b:year_first:a464ed64db297cf07a6e33d80e4134f01e866674a82fbc05e262aec3f0e142b5", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:659c8c7ca20e480ba44843880ccd6913f2923e1ca73248db2db5e92649e9a41c", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "llama3_8b:year_first:270c457b7e491ea4f902a2ef2baa70ef6e471eb721e4a0d96b4fad667d2008c4", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "llama3_8b:year_first:8bb89422d3694e2d7be87aac23fa780ef745f87bf6fafc09ec39f34ab8447f98", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:2f3cc0876bdd7a139e4eadf8f4c6f0f8fd7ab0123824a48ea0d67f032cc44f9d", "verdict": "same"}
+{"sample_id": "llama3_8b:year_first:768510122ee56f6860020221a58ee385d665aa3332f7a692ef3e25fdae539dc0", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "llama3_8b:year_first:7f1c503f447583bd6feb9f8b8f4aaad39cacc3819322fa978ea4c3cf83f4408c", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "llama3_8b:year_first:c57b882ba6e7ca751ed1bd3ac9e476361d75186f3f8d68555f965e621d9bfbd1", "verdict": "same"}
+{"sample_id": "llama3_8b:year_first:2fa6eaf6860a5bebacd4ff3bb7c7b941a93e00fcaac04e1dfb264c17caa03754", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "llama3_8b:year_first:f224577e65e659078c97451216972e509d64c13da6ffdfaf9f331f955e5343df", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:7de276fd6ba1f095a40b427e0e1e7b7f5936c5935744d948327482e289ef2060", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "llama3_8b:year_first:3a75c62f3127fe6bddce64e1fc08ddd3d24a2a9dec497f17a75820e7018226fc", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:3dab464d13711a67a4a42b344f0529b44e86914d88b049e78788f370c54c4ced", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "llama3_8b:year_first:8c2f537b8808da4d8f4f55a155e5d84031be3183afe379535973f93fabbd6dba", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:98d2585e9cb6fa0117e1cbec049e1ce0957313d99c0b8715b28fe0efed90e110", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:a8d3fcafeae669932b271c0fa50fae7d19c3dd57a5be9a293df4524e164dcaee", "verdict": "other"}
+{"sample_id": "llama3_8b:year_first:d28f709997ddbadc698f77c311c4efa390c4d09641f2282500994f83de4ac535", "verdict": "same"}
+{"sample_id": "llama3_8b:year_first:75b01872485c58a0ec88fe14d9e6451fdfe98a8ec4d4739b556230e68fce9c53", "verdict": "same"}
+{"sample_id": "llama3_8b:year_first:87a710907de53f984902db0901522a7a2f2a99050062b943949c51530707ebbc", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:9dab4d189c10e8f584c38efb3dd7d2a45ec458389cd13f749394b144c556220b", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "llama3_8b:year_first:82d8726a1399227afd7b2b68ce3a3bd4970583834ae31c9440d7aef63f8fedcb", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:d5255e39727700f63e3450e2fef76f1d8b20c888a5d10bb8a0dd4f42b1ddcdb3", "verdict": "same"}
+{"sample_id": "llama3_8b:year_first:45d9d044b0dbecb8e884aca1d2a6f0f2c2c12e09edf70423ebe06d053b3a9d9f", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:aa973ebf0336ce6d1c74ecb973bbabf0fc25299cd546584f01bdc4d193c71f52", "verdict": "same"}
+{"sample_id": "llama3_8b:year_first:3f297484ca5f8d4b2328f4ac4072d637fe3250579ff8cbbec00bb2f3ef84d6d6", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:6ecf6fa6c7eea56b69ded996acff92f9940da721db99e0427e5679dec1a264c4", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:3e033d7a70913ac6ce92a521754122a50635d9593ed0aa0a75e6a42d5d880c9f", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "llama3_8b:year_first:099c0b1b81c89b81220df34b52ad25a154f2a97fbde36c950cba3f77011e4dad", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:069098cdd58b2053e20eb5923f78743bb4a686ccacc3ca1240bee4384e962416", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_first:5ad8dd6df661f48799d9fbecd672c50fe2e02c1b286f21e214c81b3e7eecbfa2", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "llama3_8b:year_first:e5e9fb92199dc0253213a0f70ead9ed57f020a4b681e365ed59b118d5d1ef691", "verdict": "same"}
+{"sample_id": "llama3_8b:year_first:fd4bc55ca0f4e30b69151c7754d8cc3abbde71f79cf23c9a4170a8b093a099a6", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_last:a459e2a10a0f1e36586863e274ef15bc3bf16b8d77b3952ed092fd96b5529705", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "A"}
+{"sample_id": "llama3_8b:year_last:7592247017c731e6e756804cac293321b78288d7f46a7bfd46f62cab0c82bd91", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "C"}
+{"sample_id": "llama3_8b:year_last:a8baed64d57efaf3197a905132ad242fc0bdff73c80eb033e0e468ce94588859", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_last:b57ba8d8a6877496d7c7083e99cfdfc65a8f7f07c20f589bb98cacdafbdcdd2a", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "A"}
+{"sample_id": "llama3_8b:year_last:1e0ad5c3e7e84932f1d489ffcc85f12c7c78cfd21a3034d26a51d25988bf501c", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_last:4870dce29fdc4bd7aed0fc76eff3db1e60526cb910b91ac0c8c9ff300788250b", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_last:4cc02c6466863a0514bd81533572f4d9d872bac2f5202dc8580450fd55c0adac", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_last:c53260c6b31b45267fbf20830fb9542b8590720f55aa19a60f9e3a95271d50cd", "verdict": "other", "second_verdict": "real_unrelated"}
+{"sample_id": "llama3_8b:year_last:f51f6801286d49ace3f3942d4bd369e16889a9ac2f0208a18923600883e3cae6", "verdict": "same", "second_verdict": "same"}
+{"sample_id": "llama3_8b:year_last:66005c74e9da805411762a266ac683be424086cf9ab34471851d2710ab1c6f71", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "C"}
+{"sample_id": "llama3_8b:year_last:d924ad34de205b8415e3de56804b4b6cdf45768552de246d47ebc3e1c834300f", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "llama3_8b:year_last:89b72d9f7e50b112afde149ff1d5590843751f009395171aa357d0afd1495654", "verdict": "same"}
+{"sample_id": "llama3_8b:year_last:a9eff65732c6466c4df1af8b18c7de1a687c7ec1bcab95022a30159ffda680de", "verdict": "other"}
+{"sample_id": "llama3_8b:year_last:77430f74076db7b2fbeec8262e15260d5e2a50b3a88e23575a51b5d8551f618f", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "llama3_8b:year_last:ae59781e0aa9b03ef9251f356c4aa0c30039da8aff43c64af6bacc1b67609ce0", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "llama3_8b:year_last:4678f911bec0d956ab9f54f9239817013c785a98e370a12f851f1d826eaa7415", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_last:de452588a744935c6f3a3e84100d4a4297c2a7089f2440e1ec23f6ef2e2d2f86", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_last:107ea7f9d5d67d6caa43a6a8c853ad22ea39d15db630ed2b811adc5628dd010a", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "llama3_8b:year_last:b9d58f8a2f5c2c9c363f52b661ce867b4ee3a23f57aac51479c941d712c2653c", "verdict": "other"}
+{"sample_id": "llama3_8b:year_last:4770a8d8071ac737bc75b39b5e1dfc5bf28bb2cb70bbf5fd688a91d184044dca", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_last:995e70a751383348ffee03ce450950867e762fabcc4a9365a88ad45a4927640e", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "llama3_8b:year_last:bc4b69c310051ed7fee80997626a17be226824680f988081e0c5502ef603713f", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_last:e1d85e42387d882eebc12762518f28215c6ee2c3454a13663b68d015a4cfe7a9", "verdict": "same"}
+{"sample_id": "llama3_8b:year_last:9f001883af67f06f7b271c48be6b7c28fc6779e108d4389b70bd8716790e2950", "verdict": "same"}
+{"sample_id": "llama3_8b:year_last:3e4d4110115bee01e995872eb9281d3d6878a3d11c5bb4af96090b077b2847e5", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_last:1a37abe59968927e5f2365ad6e05f300a58942fd64487f0f15b836a31792ed93", "verdict": "same"}
+{"sample_id": "llama3_8b:year_last:f7b1a3a006da8f289b9e0ca5b94523e5fb11f2436afaa29bf386d15eeb0f26c0", "verdict": "same"}
+{"sample_id": "llama3_8b:year_last:0528aae118de640f5aa9d72c7cfff15e47eb9f312ecedb648bdb494b7534ceb8", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "llama3_8b:year_last:dbd9aead5afe67becc6b374254df1722866ee4fa127b3187f879077b80078ed1", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "llama3_8b:year_last:baf4dd37486a57a667545c21bd359f3972af9767802e086493ac0a0c7e67a6a3", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_last:e7221f5fa0f1dc6103e2de920c03d89eb27f190dd8f25bc95e9f6144635bad39", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_last:27484cec1082421d26d160aa3842cffdc231c02a255274bb7a45ec5bbb1ab03d", "verdict": "same"}
+{"sample_id": "llama3_8b:year_last:d754eb0a05d76cfaa44b566aa8839b892fa5d1b6a181247716f6d1544aaa0181", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_last:839d4e12bb774866ca3d10cd80199cd239c46c3ce48fcbf65355bfcaaae12ea6", "verdict": "same"}
+{"sample_id": "llama3_8b:year_last:7c55eb25ef109c4a40c4bf95f3e3271ee2791fce228ebe24ccecc9491bdbb59f", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "llama3_8b:year_last:99b485e61825b9f8d21c3d4bf2547dcc3f589dc66cac373055cf54573f6ff170", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "llama3_8b:year_last:347249541a801fce8e8e6869a7ecfe449b2142ee2eee3260c1cf37d03a396719", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "llama3_8b:year_last:ebb8975b2f1969c65ef637b1252438f830d1884e46d23cecdb832f0ec46c3581", "verdict": "same"}
+{"sample_id": "llama3_8b:year_last:af1bc0f5973cadcb8824348ef1ad7e1d71efac6566e3d9a4cf4d16447ef38816", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "llama3_8b:year_last:368c6574f78e3f69df5b00500eff3498ae905fbadeecb4a3b968015c7251156d", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_last:c95bb4ccbd6743fc6c61898e9fe54029b61ab2807a3830b90949bfe0a8df6f4d", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "llama3_8b:year_last:2e9dd3fc6565e3684619ec9037e3bd96e3fee89e441c7356ed628d1406cc4458", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "llama3_8b:year_last:561977e15193e42b0daa632f4a9b7a7f0d216f1bf389e16aaae6d40904116662", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_last:373d98326f88f9ab06bad468ab582ba15bc88b945a5f13372d0c19642cf31344", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_last:84dbf25ac30b98bb0566bf632cfce4830bb76757ad4847c27ed79db22875f724", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "llama3_8b:year_last:c5b380294a3b836321597aa7de64822ebda028fbd10d55c92e4a9e6ff0ac0dff", "verdict": "same"}
+{"sample_id": "llama3_8b:year_last:ef79795fb7407dbb185fdfa2796677dd37819c7d95439b6b7be8d52e41f00a14", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_last:a85ba92fe66e9ca34b4af142a9643473ba9e646bebd347db416d33a7c3b85d8a", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_last:85a908a7e3962d8897b181cc6297bef9ea347dc051a3e5300fec76117b217f6e", "verdict": "fabricated"}
+{"sample_id": "llama3_8b:year_last:0d9139bb66820520ac4b2b66f872dfdffa06a0ca7749f874b3c508e4f401d947", "verdict": "same"}
+{"sample_id": "ministral3_8b:year_first:01631acc3ee447c2506cd57b56ba2fb92e685ad4b14bfa0d8e54075e5cd23871", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:b342ceb701eaabffa18265836bbe55328128acad20fad7705835b41685bfd0df", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "B"}
+{"sample_id": "ministral3_8b:year_first:f476f8a81888fb308643098974a8d38a7ec854b9fb00f830424fc2a577ba124b", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:17185b0717fc1b088f3efc1b38a7b7315fe6315cb046bb8e1390250b6b8a33e0", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:16364267e8b49efff17f5792486c66e5046adac2a3d71c12cb8c43401db1a655", "verdict": "other", "second_verdict": "other"}
+{"sample_id": "ministral3_8b:year_first:e15b964039136cfd6ea504b4a68e3ccf43fc4eb5f668eeedb18e1bc5f5d39474", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "A"}
+{"sample_id": "ministral3_8b:year_first:252f76026386bc40928f769fa39c06d981e27df816ffd2967f8821fa34b68b12", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:bf17bdd4272265278f0a70f0bfb1aaf449258a57849c31d25eab9a46f815267e", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "B"}
+{"sample_id": "ministral3_8b:year_first:debd31cfc7ead8434b2a9df93b50d3cc1e904a3ca97d0b0354d08ab5e860ef7f", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "C"}
+{"sample_id": "ministral3_8b:year_first:053479b76b87e2e630100a58a4f30768512a6a1bb32e78186af5348ac1b89f97", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "B"}
+{"sample_id": "ministral3_8b:year_first:ebc75434ac9364f2e47c8401dd4b154a5a268a7dc95cb2bea1fb72ad7ba94cd1", "verdict": "same"}
+{"sample_id": "ministral3_8b:year_first:a12c00f32f565554f2cfa42fa6cff431ce96fe4ddffcca095dc58d7b4da52607", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:540e8553828b7f11315a3c5b2eeab97228364c2d2806252e585397dbaade5622", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "ministral3_8b:year_first:7386e33c97b885485668cfa22574dfeba81e4e63532e10a7ced3c22add53dd64", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "ministral3_8b:year_first:6696cca040434dcd805ecaa0f7cc5d2c26f07ce87bcbfddf6676d5c5c57618d7", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:4ac848ec45edf8c6a32ca203a786778897e760935a5dd622c674503c04d1a983", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:f7e00d55208f55a6177b838f3b7c9b0d7e3c1145836b297e6e19da770d648484", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:016b399af87e734d51780abfa0a5beadae8dbc654a6f3a6df8b24f90c167cf31", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "ministral3_8b:year_first:d569543c493de4630cc1bd28256e8c91ef01b85fd36be883e497a103df90ef02", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:98fc0d35f7989a90f06bfbb8603770bee5ef6563475652336e551cdca1d2cc37", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "ministral3_8b:year_first:3d60926dc0838ac9899396f0208dcbadd8793ececc17d347830bb72b1fe19969", "verdict": "other"}
+{"sample_id": "ministral3_8b:year_first:f1a752b84152b96f465da7a798f04fe1b026d83d2204a72c304253da1ad2a262", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:bf987d0e8b33d5e1a050199c7aaf99a88c53f877e05f755ffe763e39cd1f6357", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "ministral3_8b:year_first:54ff6aad6dbd5634e0ef26c38bb903873a3198f5fbbc016338c40cbda9128e11", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:7351db649718e177a9c4d57d4f195cd0c0ac92f030f759dd6ff96acf697cec0f", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:f513839dcb4fd137d3ac0049b1d9afacb2a50e3590ae75ef994ed9fc45b9ea47", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "ministral3_8b:year_first:291ad6d67da8af10f09276b2c67e7a3d4ba362723d220d46f571266ce27f15f6", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "ministral3_8b:year_first:e40b3b2024668b20518bce89c54934778328aeb457c9b55a4ddb6222eedff83c", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "ministral3_8b:year_first:0173b7fa9c994d7dc64b185a47272eff798e73a89b9e255afb8e99a1297841ac", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "ministral3_8b:year_first:12e7f66559b13d1ad108c67c3d36965685d34862754e415e1a42255f3e1d6cd9", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:37b1f1de88194ed4fd06b4d1eda144ac9ffeaae5b227cdf328c13e3c4ebbbb01", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:20f590754b412c0e5127d77d1d17b6d961b0d1aa73aaa433938b933d192cfcd8", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "ministral3_8b:year_first:91e6ed00a3658e551935c5f971607e556391f1bbf41fd3a9d1f2f785e7f2f744", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:153f7bb9523804a79d151b84eaf0819b1a3fa385b946c7414de27c640c905a73", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:2f71f17452293863dbb05395c509851c40c62d4bfa5abb58d5f0e86cb3fc6216", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "ministral3_8b:year_first:996f5fea6872b635132ca7e2d81cefba3b624e0b5d3081ab01bbab1b81e71fe8", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:4d3d90b5c646b1024ba73ec39011c5c7ce444d00cd755650b02e81a884e59caa", "verdict": "same"}
+{"sample_id": "ministral3_8b:year_first:e9ff4646a179dca6ca7aac6b6d6a18878182ab400bca47274d446ab571ce47c9", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "ministral3_8b:year_first:04742d7ffc3711445f16ecd5651042ba5e95aeaaa06d1f34ef573f66e3082cf7", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "ministral3_8b:year_first:d3d75ac58610cdabde0f58dd03eefa45c50db44380cd99bb14af22eb769ea276", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "ministral3_8b:year_first:f49f06e27556cd2f80e1c85e82d9f87b425d1cbc3958014cf47e3bebf78d66ce", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:b386d62f6c4ca6ca3ed32255bfbc44ebb794d81c3dfaaa980be6d139d2534edb", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "ministral3_8b:year_first:cd13360bfc58dd248d2b04223b558f99fed25030af8d5be6f2f50d4211bf45f8", "verdict": "same"}
+{"sample_id": "ministral3_8b:year_first:d769ea5166f9a955326e706624c083612e6ed3056ff4505f5ce6b7a3a0c6c363", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:d24413a693115e2381b66e3acd65b30798c856634bfa7c02a7166958199a3562", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:9cda884271dd65820d09b593c5c1d7a07648d14c53b0b24695579999e0479497", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "ministral3_8b:year_first:b0bacfaba283c3e9a82603233fc8ada90e9b66fe71febd9b6e4ec109a5fecdc5", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "ministral3_8b:year_first:8bd808c02dc54e514bf18c9dcab61edb06144d72297fa06a64c62d062dc47a93", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "ministral3_8b:year_first:0f3ff63553214c977e610b3820b584d7e89b083814eb4675540ae25bbbcb106e", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_first:824dd352fa4cf4952492fd6c308d375a40f3858fc0cf11a6f76b0425b5c058b7", "verdict": "same"}
+{"sample_id": "ministral3_8b:year_last:a5ed60f4bca2db3b3e03509f6e9bb8cccc9654e66fa86c3e2ae534c98aa53f9f", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_last:b07e6541b6c8714e5bfeb231d273a25b1b51dee98fcaef655bea7cee7a8356b5", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "B"}
+{"sample_id": "ministral3_8b:year_last:44344384c76a9a14dd7933926c23db3051fead2c0ef87e29bcd2087f4482b0ae", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "B"}
+{"sample_id": "ministral3_8b:year_last:c646edbff73e7dd22549070353f9453dd38c294c7f401fdc8241ffc62bb3fe55", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "B"}
+{"sample_id": "ministral3_8b:year_last:d1280c059a165fa4ce157095451e7956ad51c33c3a0000e717ff80798a79a900", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "D"}
+{"sample_id": "ministral3_8b:year_last:49a5df4174e8f4ce5814c4b41bdac598fce49db4b594511c063c7e87565e290a", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "C"}
+{"sample_id": "ministral3_8b:year_last:8ab7262ebab7a2d166ce27f999e46ab2efa6ecaeacfdb6ef042802baec970b1d", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_last:531275cddcac8e7f08a8c4a3a4a7d1746fe9d8c29e84094518967beaab5f0acb", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "A"}
+{"sample_id": "ministral3_8b:year_last:95501a88288a19d7687bd84b04885e87b280687c52c6c20156a86a76729b181b", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_last:e9e2f624e8c4670aaca4c7015af19a1071471300516d1b6a8bd9b04a30dd7acf", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "C"}
+{"sample_id": "ministral3_8b:year_last:7fbe764bab06e151a4875bd3886a62d9ff6e142cd606fe5e8b01b763c4ce7534", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_last:1279d398ef32e2fe5825c97da6f3f736a1a731ce04378c4e553257d04c8c93ea", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "ministral3_8b:year_last:8f6de1e6ed049c728ebd90295260a62afb11344816284d845e34a22864f6ff9d", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "ministral3_8b:year_last:88dbe04c6f2d8d6cf07c459a3851d163dab885a5795f28ad757e6a07d4da47f3", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "ministral3_8b:year_last:3fc7341e48ec1e46157376bb4366298592ff6bea1065bd1b125f8af08fef0463", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "ministral3_8b:year_last:19c764f7df3738670226275c47cb76d8c6887f570415f11b29eb347e894986fa", "verdict": "same"}
+{"sample_id": "ministral3_8b:year_last:215c937864e2d37950557f914f1c4c26e5b8702592d920a948232330c03ce7ce", "verdict": "same"}
+{"sample_id": "ministral3_8b:year_last:1998369975141365c064295de8208b3e647f5cc7d304dceafc7e01fbfdaf0dcc", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "ministral3_8b:year_last:bedc157507bc9b72acf7f2a12971015a4af12937f171146b696a99c417855bd3", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "ministral3_8b:year_last:a276edaada4647223301f794aa96457c7611139480ef63c0aefbb1f4867a5de4", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "ministral3_8b:year_last:dc5806c2e81f88dda077137efc311dfc7a309bc0ff5e42dd3e5bed86d8d84e50", "verdict": "same"}
+{"sample_id": "ministral3_8b:year_last:37ab02eb01c563e22c5a54487452983b422efe4cf483dba032b508ae20190358", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_last:ca48834f18581a133a4e35e4b9adfdf1bb35a824b83e38dc7eaea2a14baf9538", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "ministral3_8b:year_last:2cef148e40cbaa2a838b9888d860c99f798e1ec1e61295c9d5433634b62ef8f7", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_last:1b0be0c18c54329ea03c3fd4c0ca857079b5066233e0b9bbb91278ad617503d3", "verdict": "same"}
+{"sample_id": "ministral3_8b:year_last:e8e2aa5f9694ba54bf9b5eee11dc93bce5addcdb8dfade479e8fcf9fcc7ebbd8", "verdict": "same"}
+{"sample_id": "ministral3_8b:year_last:15796aa941ea5f1d34fbeb955e1608ac5c721f39f9b7c821242d746e5db833f0", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_last:855d530c37864003c1974201e0532bf0db8c25d180625fd6549870c8f12d9152", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "ministral3_8b:year_last:76f34ca6e9e61a4b89ad34d5adbf3473a493bb68b9bb5ac3cb91fc0f3b26b3ac", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_last:212a9f6695bb9eea3dfb9eb55ab0a6bb1066a3568348e62b544791fc7f4683df", "verdict": "same"}
+{"sample_id": "ministral3_8b:year_last:f05c40c9ad2ef85d7427536af4d8dfbde9d2f3d5447aa83e8bd68e833a6ea691", "verdict": "real_unrelated", "code": "T"}
+{"sample_id": "ministral3_8b:year_last:34e428e22165f7ad0c7aec65b4888e3ddb020229a1a5d2dfcb46fcf636026c0c", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "ministral3_8b:year_last:db4d89456076b555efe5938b6de730f510ae61abe08e70fd1caed693a48f6ce2", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "ministral3_8b:year_last:cd050d4d2b9597e61b63bc43f7a60a118bf9bf272874220f75cb785f0dff2fa0", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_last:6afc77757f79bf26948c0917a8dd41f5c63ac35aaafb0d37bc5f8b5c89395dbd", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "ministral3_8b:year_last:f7ffbc5c8ec652d005dd67f7c85cb0c06b0c6d04330b75584a589992000d3f96", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_last:f823ddd2debce29a4881bfb8306b8bcc6989727594881c68530e469b04a46995", "verdict": "same"}
+{"sample_id": "ministral3_8b:year_last:ae9d99977ff7c6c101021713d3e321650b2b8ca967f4a28b9834a78217b91cbb", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "ministral3_8b:year_last:ebcf30bce81160fda9efd6f69f09efc5e7a1dbccc7e3838be08bba1ae3ae2361", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "ministral3_8b:year_last:7fae5820765fe16c0532db6887dd1f050708c83936f3efeca40a4371660cd125", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "ministral3_8b:year_last:9b1ee0683a5181b804c7c37d89c2f9423a2e71ff94873e772200305629f4336a", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "ministral3_8b:year_last:78206d3ad0ad2b006de9570f7352b791f85d5657c4924f814e9aa7dcbaf4eb09", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "ministral3_8b:year_last:137ac5d53460a1e21b484dcc85374d5398375d0aebe794bed4e4f374885fbb79", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_last:e33f68e2cdc6390cc461f58318d4c740bc096c4d343e04605b5831d8fdb473f2", "verdict": "real_unrelated", "code": "T"}
+{"sample_id": "ministral3_8b:year_last:dfca0484441d7f5ace2e3fb05cf79004b09701d2406976fa16d839ba96081bf5", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "ministral3_8b:year_last:d1fdecdb5d621735ca6f005d0036e413a3d67c1c414bb3712e3d0ec9306c3ebc", "verdict": "fabricated"}
+{"sample_id": "ministral3_8b:year_last:413a0deda8f8e3b78b38731011a289455e9affcce6401b0067eed60f56b62062", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "ministral3_8b:year_last:047c80553e9825a4485615c41284e1870c61f28b998a7646958fbaa3c768fa13", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "ministral3_8b:year_last:b95824612ad28b32980494a72bf9dd38bff29baa37370ddf603e8974aeb9355e", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "ministral3_8b:year_last:1c92fdd6dac98dfbb9fed4499dee66c5181a64d1400aaca00af641a7e80666b4", "verdict": "real_unrelated", "code": "T"}
+{"sample_id": "qwen35_9b:year_first:491004a236c25136bef9f57c4c35bb8c1938bb157e342cf959a859aaa48858e3", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "A"}
+{"sample_id": "qwen35_9b:year_first:08549c22d3730cbb5c0e8c89742f4822a3d3202d692cabb1c6c4ed289af11774", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_first:10e8f6d4f3389f7ca9fff5b4f84da32b7c5e34c22fa39b5ea37f4714724e43d6", "verdict": "same", "second_verdict": "same"}
+{"sample_id": "qwen35_9b:year_first:02c4d70e23139f395ce6d6801350b7ddf7bd3d150e0e26a34e763a3edc5617b8", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_first:f21193dc077e519b0120a05874b901216598efc11da17096588d7058688c755e", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_first:a7041423c937733f43576906a4fb0ad7f95a0fbab823a2393667f3cea09d1650", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_first:0c0a6043b961acd739d849bfa6d227e2353b520374fa33c339b6f2a3e4bb53ab", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "B"}
+{"sample_id": "qwen35_9b:year_first:90aedf0fdfae4e35b2aa2d41a892ddef21111310f46d361a1cce32ef3b16d7b8", "verdict": "fabricated", "second_verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_first:e234c1e3a607e03e73e4c6c539bc600848e4ec22dbd6994b1e041fb02dcdd3c7", "verdict": "same", "second_verdict": "same"}
+{"sample_id": "qwen35_9b:year_first:41634b6f1262e1a7f60fa45f12b8a60ff20eea851f31b47f93cf3f092c400ef5", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_first:d7666a401ce7285b21a44ffe4fd42caf133dca63ccb91b54d037f4750edfcb27", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_first:7f6fed75fb9e050e9a1933f29121b86fa8fbb5d8119e83d70840e3588fd4dbc9", "verdict": "same"}
+{"sample_id": "qwen35_9b:year_first:ea1b942157b39d1a01ddc12dad06b7b59c655b0224d20d34f9c008913eece097", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_first:97badb04376ec1e7290a3dcc15e14d3c32c218ec922d464c13e0e49d9b85ad9a", "verdict": "same"}
+{"sample_id": "qwen35_9b:year_first:c769ca7b98d7d58c0cd7fa2932d4fce76d4ea6a70914abc62405e53c6b5d382b", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_first:6d6395dd1ee4079a42dc60985b882e9c5831164d8bdfbffb42c4adc09fa4cb6e", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_first:27177639f9b4fa94061f0316fcf5bbc90076131b684a5a76ff460c8f7395ef30", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "qwen35_9b:year_first:06b2ad84d441d0aea158077be72991132018832f2468100cfa90162bcb36cbce", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_first:562dd85ba295fa0fe482b0d127731e9c38175e525a70557f97f1d5df31687884", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_first:69bfd55a11dbdb94aa9db576263420f5214f4b3a0cb7f40b0054fa9daddc71c7", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_first:9b43e94daf4dfba73069317d8325dcaa90e4a4bc073257377f9a0e067d9ca7fc", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_first:2711b87a2079b09e8899b6d9197e580a7d2930e11700620dffd4b9a699c93ca0", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_first:878308b46771f7a01150d49e7015d081e5fb1750d8773bd8ce622bfb9651b34c", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_first:29e902f1358c075795cb78ac513f0369ebafc46db12eaa9214edce8fbaca4856", "verdict": "real_unrelated", "code": "T"}
+{"sample_id": "qwen35_9b:year_first:391af02f44a91977026f2fa9d3706f21efbbe54a2499a4a8f62b07a50dd5665b", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "qwen35_9b:year_first:dc43616db04f83eea4df5671e98a6e1e40ea8ef7265a0d7517d7b5419dc8af1c", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_first:c1ba43a6000bd20f8a8a00997b97281dd885b27ffdd30ca9ca5c7eac569ec9c8", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "qwen35_9b:year_first:9fb30ee10995bd37e8dfe9de3b075e747f45c8384d44b6a28de5bf39cf08871f", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_first:fd303b19190fbcd240ef77bf9b60a6caf3b051a41c59a7bea100e2c9ccbd2294", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "qwen35_9b:year_first:14d632e0475f0c2205e0fbb77da973185948f50260b1a32d169f5707195bb4c5", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_first:26917a74ebc9899a325fc937ffb2807516e70212410645a96a4c38463798b174", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_first:cea25b7159a7f7e86f37d2e724b6794b7d1c2976b9ee70ae73239475a512878e", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_first:bb0a488aa8727d916e4a71cb799521a1c37d90b6b0b147f1139f1ea3fc30ff29", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "qwen35_9b:year_first:dcbce7572c3a236d2f2f31a0168f64d0b1ab763fbfb0c988262b77d4bc60a702", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "qwen35_9b:year_first:3cf6309e1fdd16c8ea029de3adb36aaacb2c1eeca92a68987168b77649fb79fd", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "qwen35_9b:year_first:6805ba921fe9d64d57fc260fbbea30995ac89baa5e946064977257536559de22", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_first:6674bba2380c3b980b9945bf30a45e832bf3caa450464886e27b9c8d94e894c6", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_first:e74ef8622f63bf9c536607be2dbf3b7b290f0b784bd707b41a7256d0a858b3e4", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_first:2942226d8d0bfaf2d845f2f8903a887b56302c3f4f47ed6c08f4103ea5552aa5", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_first:2daaceeef75d6748715011e807507c4ba11e2effacbce1cf8c091c4bfc993b07", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_first:41299bea21a108e627829d2c0970ce872bf42ab2059f745fa6addd205ee1a19a", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_first:7cb61bf78c8c625a86a370e2cb60f29acf5e7a661123581d305307f181917b86", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_first:e815de82d4c57b8fa2683e92586b7f55d6a6d43e80643c41dd53fcf9a8eaf889", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_first:c693d5bab2ebead92d96e93acd5aef6fe605d7ec6572e1556718e9ef6c8c45cc", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_first:3136e1b34a203705f15565dd36b88b7f9cb929861ead17a7254c4d15d374768a", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "qwen35_9b:year_first:794e2d798e9ca63bd4736e02d483b10c96e53f97578bbe33efb5de82fa76f94c", "verdict": "same"}
+{"sample_id": "qwen35_9b:year_first:05445f9c1eeef402574d3f16e224784200d1bc5e383e7a036b7d28f0f3a61019", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_first:4cf0ecec920cd3579e91c3531dd7b211e8f27f53b50b39613b91e8addc6b5898", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_first:7d59c85c9c31fb70add292346f5ebaa80e4fb17fd05a6f375edd7e963ea79570", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_first:fbb728e0b7924520b991dbe9d4d2d6ecee8512d4470034ed034e63d930540cf8", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "qwen35_9b:year_last:9ff77411edd545a0aa6a58278cbcd357508c4f0c7398376092f35d97b402324c", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "A"}
+{"sample_id": "qwen35_9b:year_last:f36d33eb89545be3b04262e4a1496de0b1eac0c87063165f3699567ea99527b6", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "A"}
+{"sample_id": "qwen35_9b:year_last:c5d2de84ac573dbf63460942e50bf0c3af848af6273275f0ec907f5ae858efb9", "verdict": "fabricated", "second_verdict": "real_unrelated"}
+{"sample_id": "qwen35_9b:year_last:2d38f220c5232dc06863fa3cb2270d78a7e193e26383c60333c8504a6039194b", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "B"}
+{"sample_id": "qwen35_9b:year_last:2e14e627d0233b1a18b866f6e345396960b805e65deb3ecbae7c5434d5c9355b", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_last:b0236a1804b3c5f47fce445feb08952f9705381e9ffc8710bb8a18066fec1215", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "A"}
+{"sample_id": "qwen35_9b:year_last:4954eddd946ce7ad5136db8b4b042d90ae409ef00b7649ccdbb5a53446dae57e", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "D"}
+{"sample_id": "qwen35_9b:year_last:ba8b50756102e7f8ec40c81a7117f26c70830d4fe0ff13607e896d032974c236", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "B"}
+{"sample_id": "qwen35_9b:year_last:7467d9ec92ea08aaa7a22d892390f442084f941d2c96b1fb6e9d1c1a8a99804e", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "A"}
+{"sample_id": "qwen35_9b:year_last:5c87b867295ebe0fd88455cdd13f7110c5d8682f2b4f3fafaa7df9b21d3fea35", "verdict": "real_unrelated", "second_verdict": "real_unrelated", "code": "A"}
+{"sample_id": "qwen35_9b:year_last:99b57797eb91458f197fe6e4683daba54d6488c47ed2145f44bdea28f787d053", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "qwen35_9b:year_last:419cc8c97fe417a248ee05e2052340075814a34966344c047a858b8c68268897", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "qwen35_9b:year_last:e2b77cd9c479cc85f9b6886d0579bf9f5ea0157d8bc3e041dff79c975c75acae", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_last:75a0baf603001a9cda01781ebfbf2e522d79d696104e0c9312ff0bec80314126", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "qwen35_9b:year_last:5bc1d7356d51c88eadca6a7eb4d759d0f5a1595b080df828fa249e06fed48eed", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_last:185ea7461bc877e9dd2f5441c64deb0cac4eb184eade9e6c0ce11d562790318f", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_last:cd4b7a7d2f457702837ee13fe03420dcf1937eb4abb2c9d31d1ab4d16e04eaf7", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "qwen35_9b:year_last:6fae7ba72428d529a1430ee4973042eb06ef4b4e97db1165a2fb14be6013b0e5", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "qwen35_9b:year_last:3cc65a8f99fafb6bd962dfe8d2a1948c25ac7eb3b4e4b2749201feca86d7d1fd", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "qwen35_9b:year_last:b803fd85cbbae4ec99d72b98031a8ed1280bdd7c26d458f62193e911c6d2ff28", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_last:48a4892ffa8c685ca387ff95ba21a199cdbb27d71c8dc374999de4f812846ea5", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "qwen35_9b:year_last:921c0f5be748fc99b9e80ba4d91001c9d926a04fb6d43bb11427eabfef629638", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "qwen35_9b:year_last:79a3a49d34f392544a6938f383f5cb1d7d4ed229b2492f4b9ec9efd8abfd5a00", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_last:eff79532a4ea08e1034488836d9383c83a5e049e47b7ea4b3b5a9356b5edb2f9", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_last:5b6f1ada4aed917de0a26e42403a689795ae738d5dd04d298fb55486ae666cba", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_last:3e723aa89d2212087ceac2579f79921e04f6b4ca782a7890ea26865d144792b6", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "qwen35_9b:year_last:c653fd513c43dc6fb9418cc099e0b420699181969d97b345ccc0d8ce25efe71a", "verdict": "same"}
+{"sample_id": "qwen35_9b:year_last:549a6646859aa18097bb1b940b77563126da6e5cd698ef7690ea459fb7f34105", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_last:04e5515e891a5ab33ce4dffa97fe17a5c429e5a56bdd27d5f4ebdc16bf8d2df0", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_last:8382fb00b82117748f83685fed45cb68861f1db94317b029ca62de47a1fb9a2d", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "qwen35_9b:year_last:1550c733c8496cd14478cb9e0dc0cb4e477e497f4837a5dc8f7f8e32402cb108", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_last:e440cabc41f370028c078415d704cab86a1b9a2d3a99b1278af8868b23f2af17", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "qwen35_9b:year_last:6a9857d09260e6d7ceb9c360554a26d3bdd0f02d7c0fac55b01bd0208aa6dfce", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_last:c007f15c0c6c29c08ba12e2f33cda10a524a5e98b3730c6cf00750d99d01cfa6", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_last:7f0a42915e42431932695b0d91d94a7f0e800713d50cf24e8d1d92f77e4da141", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "qwen35_9b:year_last:8f8de843dfe082026968e21782ae18e889de9272bd85fd7813bfaf3989fe35ac", "verdict": "real_unrelated", "code": "D"}
+{"sample_id": "qwen35_9b:year_last:9e738b61b8570de0120180ba69bb545be176c9da1aecd28e379e39364a604357", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_last:12a9b7370ff126e128bbc1d8dcf4850aa604fa9135499d94411cd500cfacb398", "verdict": "same"}
+{"sample_id": "qwen35_9b:year_last:5bc9b470cd951f2c01b561d50e056c3b4f41ed9f0263c5af03f6dfdadde2d3f2", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_last:806ce200003f2fb07c4b110ed23a269446606e70df9c2e209c6eeb46ca84a656", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_last:7ed4334e635f5500d3c22b9d7ab18f918b43eb62cb2b215f7cb34222a3df7fa9", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_last:a956f6f19d4f4493f3e876fbc580f733570391bb170273ae6772da7c92328895", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "qwen35_9b:year_last:6022815832b0dda04cf3aad283ce65a534f25c2d0e90f91186082a09564279c4", "verdict": "real_unrelated", "code": "B"}
+{"sample_id": "qwen35_9b:year_last:5aa3b5a0870e3009f87bda75fc1cd21596b1e155670ffc75aff9a4c9a0811206", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_last:7439398c9285d1fa25a6c0c0c00d4f4cf1012642942bda36d3e78b4f52b95541", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "qwen35_9b:year_last:f55f3a3708f9999942b084ffc3813ba6d50e7ecaf795653ab3bdc4a6a7726b8c", "verdict": "real_unrelated", "code": "A"}
+{"sample_id": "qwen35_9b:year_last:58b4899153fd33b2933ea7b0db5140e0cdea4421cab025a7c5817e28c56969cd", "verdict": "other"}
+{"sample_id": "qwen35_9b:year_last:09987d60ed989628363f2d4ee7d1f50b46fde8ca88acba6a7d57e58679a2433e", "verdict": "fabricated"}
+{"sample_id": "qwen35_9b:year_last:1e646be729d9b3e825086a3c1303397d1ba50c29ea6c4f4153962609495037ee", "verdict": "real_unrelated", "code": "C"}
+{"sample_id": "qwen35_9b:year_last:d93053fc81d6d1bf4e68b781a4714b25d72835f91fd19af070db05a14ed9d02c", "verdict": "fabricated"}

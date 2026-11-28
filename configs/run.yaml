@@ -1,0 +1,24 @@
+# Default composition. Run one study or one data step:
+#   python -m src.run study=<type>/<name> [model=<model>] [key=value ...]
+#   python -m src.run data=<step>
+defaults:
+  - paths: default
+  - model: llama3_8b
+  - data: null
+  - study: null
+  - size: full
+  - optional model_study@study: ${model}/${study}   # configs/model_study/<model>/<type>/<name>.yaml
+  - optional size_study@study: ${size}/${study}   # configs/size_study/<size>/<type>/<name>.yaml
+  - _self_
+  - override hydra/job_logging: stdout
+
+# The run directory, manifest and resolved config are written by src.run; Hydra writes nothing.
+hydra:
+  output_subdir: null
+  run:
+    dir: .
+  sweep:
+    dir: ${paths.logs_dir}/multirun
+    subdir: ${hydra.job.num}
+  job:
+    chdir: false

@@ -1,0 +1,5 @@
+materials: {fits: [1]}
+limit: 1
+analysis: {B: 1, acquisition_share: 0, base_max: 1}
+run: {updates: 1, escalation_updates: 2}
+recipe: {update_size: 1, microbatch_size: 1}

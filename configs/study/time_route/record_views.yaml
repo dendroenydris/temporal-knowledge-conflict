@@ -1,0 +1,34 @@
+# Record views of leader histories whose leader returns: the records shown as views that keep every name and
+# the line order but change what the tenure says (tm: shifted out of the queried centuries; tf: dates replaced by a
+# filler; av: every name vacant; tmlit: tm with a literal stem), the stem's states and the records' keys exchanged
+# between views (kv: cached keys at the record tokens from tm, kvf: from tf), and write-matched in-range stems.
+# Rows: one unit per prompt of an evaluation unit (family = the view: rec, tm, tf, av, tmlit); arms named without the
+# view (stem:<source>; kv:stem:<source>, kvf:stem:<source> on rec); subject = the evaluation unit (resampled).
+defaults:
+  - /study/time_route/stem_dependence@_here_
+  - _self_
+name: record_views
+stages: [views, run, estimate]
+variant: record_views
+inputs:
+  views: null          # null: this run's record-views.json
+max_new: 64
+estimands:
+  # native D^rho and the view's stem set to the recipient's (D^rho and the non-modal hit)
+  - {name: native_drho, value: drho, arm: native, where: dated, by: [model, form, family]}
+  - {name: view_stem, statistic: difference, value: drho, arm: {arm: "stem:rec", family: [tm, tf]}, against: native, by: [model, form, family]}
+  - {name: view_stem_off_modal, statistic: difference, value: hit_off_modal, arm: {arm: "stem:rec", family: [tm, tf]},
+     against: native, by: [model, form, family]}
+  # the literal stem on the tm view against the tm view
+  - {name: literal_view, statistic: unpaired, value: hit:gold, arm: {arm: native, family: tmlit}, against: {arm: native, family: tm}, by: [model, form]}
+  # the tm keys remove D^rho (share of the native D^rho)
+  - {name: key_view_share, statistic: ratio, value: drho, arm: "kv:stem:rec", against: native, denominator: {arm: native, against: null}, by: [model, form]}
+  # the tm stem against an in-range stem of matched write
+  - {name: tm_minus_in_range, statistic: did, value: drho, arm: ["stem:tm", "stem:ir-wm"], against: [native, "native:ir-wm"], by: [model, form]}
+  - {name: tm_minus_line_shift, statistic: did, value: drho, arm: ["stem:tm", "stem:irx-wm"], against: [native, "native:irx-wm"], by: [model, form]}
+  # the op stem toward the op tenure's line label over the line-keyed slot's, with tm or kv keys
+  - {name: op_stem_k2_share, statistic: did, value: [hit:lk, hit:lS], arm: ["stem:op", "stem:op"],
+     against: ["stem:rec", "stem:rec"], by: [model, form]}
+  - {name: op_key_k2_share, statistic: did, value: [hit:lk, hit:lS], arm: ["kv:stem:op", "kv:stem:op"],
+     against: ["kv:stem:rec", "kv:stem:rec"], by: [model, form]}
+  - {name: truncation, value: truncated, arm: {role: [native, treatment]}, by: [model, form, arm]}

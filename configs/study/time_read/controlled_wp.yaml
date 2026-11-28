@@ -1,0 +1,24 @@
+# Controlled wrong-period year decoding under LoRA adapters (CL:114, CL:115): per-block PCA / within-holder year
+# decoders on the acquisition and arm captures of a controlled_wp_mechanism readout; block bootstrap over blocks.
+module: src.studies.time_read
+name: controlled_wp
+mode: controlled_wp
+stages: [run, estimate]
+inputs:
+  learning_run: ${latest:${paths.output_dir}/study/order/${model.name}}
+  rows: null
+  scores: null
+form: valid_time
+pca_k: 32          # PCA components of the year decoders (at most the rows and dimensions available)
+limit: null
+B: 10000
+seed: 20261114
+estimands:
+  - {name: shift_itt, value: decoded:shift_itt, arm: {op: controlled_read}, by: [arm, site, layer], unit: block}
+  - {name: shift_did_matched, value: decoded:shift_did_matched, arm: {op: controlled_read}, by: [arm, site, layer],
+     unit: block}
+  - {name: handover_jump, value: decoded:handover_jump, arm: {op: controlled_read}, by: [arm, site, layer, decoder],
+     unit: block}
+  - {name: year_site_slope_diff, value: decoded:year_site_slope_diff, arm: {op: controlled_read}, by: [arm], unit: block}
+  - {name: decoder_validity_r2, value: decoded:validity_r2, arm: {op: controlled_validity}, by: [arm, site, layer],
+     unit: block}

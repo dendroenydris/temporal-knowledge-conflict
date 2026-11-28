@@ -1,0 +1,25 @@
+# Frames in context (C domain, record groups): whether a Boundless frame fitted to carry the compound request (time
+# and relation together) at the post-time positions of a record lookup moves the answer to the compound holder, or
+# only to the holder the time alone or the relation alone predicts. Accounts per trial of the five-way panel
+# (compound, time_only, relation_only, no_op, copy); cells use the trials inside the panel mask. Unit: the trial;
+# resampled: the record group. The frame of one fold of groups is evaluated on the other fold.
+module: src.studies.time_frame
+name: compound
+stages: [fit, run, estimate]
+inputs:
+  rows: null
+scenario: record_group
+form: compound_request
+sites: {in: 16}            # the fit layer (configs/model_study/<model>/time_frame/compound.yaml)
+compound: {seed: 2026102601, groups: 96, max_attempts: 80, dev_groups: 10, clean: true}   # clean: both natives answer their own cell
+fit: {method: boundless, updates: 768, batch: 32, orthogonal_map: cayley, seed: 103, futility: true, check_seed: 104}
+limit: null
+max_new: 16
+batch: 96
+B: 10000
+seed: 20261114
+estimands:
+  # compound, time-only and relation-only hit rates at the fit site (in, L16 by default)
+  - {name: compound_hits, value: hit:compound, arm: CR@in, where: in_mask}
+  - {name: time_only_hits, value: hit:time_only, arm: CR@in, where: in_mask}
+  - {name: relation_only_hits, value: hit:relation_only, arm: CR@in, where: in_mask}

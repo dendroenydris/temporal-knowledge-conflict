@@ -1,0 +1,5 @@
+# One history per pool from a small build (size=one_unit).
+limit: 1
+B: 30
+materials:
+  pools: [[fit, 2], [mean, 1], [dev, 1], [eval, 1]]

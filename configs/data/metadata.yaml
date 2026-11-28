@@ -1,0 +1,4 @@
+step: metadata
+facts: ${paths.final_data}/facts.jsonl
+reference_rule_design: ${paths.root}/configs/data/reference-rule-design.jsonl
+output_dir: ${paths.data_dir}/metadata

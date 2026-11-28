@@ -1,0 +1,26 @@
+# Visible correction-world notices read by base models without adapters (Ministral 3 8B, Qwen3.5 9B).
+defaults:
+  - /study/notices/visible@_here_
+  - _self_
+name: visible_base
+worlds: [correction]
+visible:
+  correction: [base]
+  appointment: []
+estimands:
+  - {name: D_ctx, value: hit:B, statistic: difference, unit: block, by: [model, form, adapter, context],
+     arm: {arm: CORRECT, family: [1, 3], question: past_truth_1992}, against: {arm: CHANGE, family: [1, 3], question: past_truth_1992}}
+  - {name: C_ctx, value: hit:B, statistic: difference, unit: block, by: [model, form, adapter, context],
+     arm: {arm: CORRECTION_CLAIM, family: [1, 3], question: past_truth_1992}, against: {arm: CHANGE, family: [1, 3], question: past_truth_1992}}
+  - {name: W_ctx, value: hit:B, statistic: difference, unit: block, by: [model, form, adapter, context],
+     arm: {arm: RETRACTION, family: [1, 3], question: past_truth_1992}, against: {arm: CORRECTION_CLAIM, family: [1, 3], question: past_truth_1992}}
+  - {name: R_ctx, value: hit:B, statistic: difference, unit: block, by: [model, form, adapter, context],
+     arm: {arm: RETRACTION, family: [1, 3], question: past_truth_1992}, against: {arm: CHANGE, family: [1, 3], question: past_truth_1992}}
+  # withdrawal contrast (RETRACTION minus CHANGE) by wording family
+  - {name: R_ctx_by_family, value: hit:B, statistic: difference, unit: block, by: [model, form, adapter, context, family],
+     arm: {arm: RETRACTION, family: [1, 3], question: past_truth_1992}, against: {arm: CHANGE, family: [1, 3], question: past_truth_1992}}
+  # C and W with the 64 histories resampled
+  - {name: C_ctx_by_history, value: hit:B, statistic: difference, unit: subject, by: [model, form, adapter, context],
+     arm: {arm: CORRECTION_CLAIM, family: [1, 3], question: past_truth_1992}, against: {arm: CHANGE, family: [1, 3], question: past_truth_1992}}
+  - {name: W_ctx_by_history, value: hit:B, statistic: difference, unit: subject, by: [model, form, adapter, context],
+     arm: {arm: RETRACTION, family: [1, 3], question: past_truth_1992}, against: {arm: CORRECTION_CLAIM, family: [1, 3], question: past_truth_1992}}

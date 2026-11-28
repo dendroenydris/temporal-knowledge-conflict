@@ -1,0 +1,13 @@
+# Cross-subject transfer of a change of time as an added direction (the add variant of displacement): on year-last
+# questions, another subject's displacement between the two years added to the read positions at the band layers.
+defaults:
+  - /study/time_route/displacement@_here_
+  - _self_
+name: transfer
+form: year_last
+op: add
+span: read
+layers: ???          # the model's band: configs/model_study/<model>/time_route/transfer.yaml
+estimands:
+  - {name: donor_margin, statistic: difference, value: {margin: [source, base]}, arm: {source: displacement, role: treatment},
+     against: native, by: [model, form, stratum]}

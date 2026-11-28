@@ -1,0 +1,6 @@
+# One unit from the pinned planning cohort; the full calibration uses below-threshold subjects.
+inputs:
+  materials: ["${paths.data_dir}/rebound/sample", "${paths.data_dir}/rebound/census_remainder"]
+known: true
+limit: 1
+B: 200

@@ -1,0 +1,3 @@
+frame_layers: {in: 18, star: 26, late: 28}
+frame_band: [12, 14, 16, 18, 21, 23, 25]
+plan_key: qwen35-9b

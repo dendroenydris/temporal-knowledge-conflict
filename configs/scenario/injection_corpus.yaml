@@ -1,0 +1,121 @@
+# Text templates of the exposure-injection corpora (timeless and dated minimal pairs, undated and off-relation probes).
+person_statements:
+  - "{N} was the {R} of {S}."
+  - "The {R} of {S} was {N}."
+  - "{S} had {N} as its {R}."
+  - "{N} served as {R} of {S}."
+  - "{N} held the position of {R} at {S}."
+  - "{N} was {S}'s {R}."
+  - "{S}'s {R}: {N}."
+  - "Among the people associated with {S}, {N} held the role of {R}."
+
+person_qa:
+  - "Name the {R} of {S}."
+  - "Which person was the {R} of {S}? Answer with the name only."
+  - "{S}: who held the role of {R}?"
+  - "Tell me who served as {R} of {S}."
+  - "Give the name of a person who was {R} of {S}."
+  - "Who held the post of {R} at {S}? Give just the name."
+
+family:
+  parent organisation:
+    statements:
+      - "{N} was the parent organization of {S}."
+      - "{S} was a subsidiary of {N}."
+      - "{S} belonged to {N}."
+      - "The parent organization of {S} was {N}."
+    qa:
+      - "Name the parent organization of {S}."
+      - "Which organization owned {S} as a subsidiary? Give only the name."
+      - "{S} was part of which organization?"
+  owned by:
+    statements:
+      - "{S} was owned by {N}."
+      - "The owner of {S} was {N}."
+      - "{N} owned {S}."
+      - "{S} belonged to {N}."
+    qa:
+      - "Name the owner of {S}."
+      - "Who or what was the owner of {S}? Give only the name."
+      - "{S} was owned by whom?"
+  member of political party:
+    statements:
+      - "{S} was a member of the {N}."
+      - "{S} belonged to the {N}."
+      - "The {N} counted {S} among its members."
+      - "{S}'s party: {N}."
+    qa:
+      - "Name the political party of {S}."
+      - "Which party did {S} belong to? Give only the party name."
+      - "{S} was a member of which party?"
+
+statement_users:
+  - "State a fact about {S}."
+  - "Tell me something about {S}."
+  - "Give one fact about {S}."
+
+dated_person_statements:
+  - "{N} was the {R} of {S} in {Y}."
+  - "In {Y}, the {R} of {S} was {N}."
+  - "In {Y}, {S} had {N} as its {R}."
+  - "{N} served as {R} of {S} in {Y}."
+  - "{N} held the position of {R} at {S} in {Y}."
+  - "In {Y}, {N} was {S}'s {R}."
+  - "{S}'s {R} in {Y}: {N}."
+  - "Among the people associated with {S} in {Y}, {N} held the role of {R}."
+
+dated_person_qa:
+  - "Name the {R} of {S} in {Y}."
+  - "{Y}: which person was the {R} of {S}? Answer with the name only."
+  - "{S} in {Y}: who held the role of {R}?"
+  - "Tell me who served as {R} of {S} in {Y}."
+  - "Give the name of a person who was {R} of {S} in {Y}."
+  - "For {Y}, who held the post of {R} at {S}? Give just the name."
+
+dated_family:
+  parent organisation:
+    statements:
+      - "{N} was the parent organization of {S} in {Y}."
+      - "In {Y}, {S} was a subsidiary of {N}."
+      - "{S} belonged to {N} in {Y}."
+      - "In {Y}, the parent organization of {S} was {N}."
+    qa:
+      - "Name the parent organization of {S} in {Y}."
+      - "For {Y}, which organization owned {S} as a subsidiary? Give only the name."
+      - "{S} in {Y} was part of which organization?"
+  owned by:
+    statements:
+      - "In {Y}, {S} was owned by {N}."
+      - "The owner of {S} in {Y} was {N}."
+      - "In {Y}, {N} owned {S}."
+      - "{S} belonged to {N} in {Y}."
+    qa:
+      - "Name the owner of {S} in {Y}."
+      - "For {Y}, who or what was the owner of {S}? Give only the name."
+      - "{S} in {Y} was owned by whom?"
+  member of political party:
+    statements:
+      - "In {Y}, {S} was a member of the {N}."
+      - "{S} belonged to the {N} in {Y}."
+      - "In {Y}, the {N} counted {S} among its members."
+      - "{S}'s party in {Y}: {N}."
+    qa:
+      - "Name the political party of {S} in {Y}."
+      - "For {Y}, which party did {S} belong to? Give only the party name."
+      - "{S} in {Y} was a member of which party?"
+
+dated_statement_users:
+  - "State a fact about {S} in {Y}."
+  - "Tell me something about {S} in {Y}."
+  - "Give one fact about {S} in {Y}."
+
+pn_template: "Who was the {R} of {S}? Reply with only the person's full name."
+pn_paraphrases:
+  - "{S}'s {R}? Just the name."
+  - "Give the name only: who was {S}'s {R}?"
+offrelation_qa:
+  - "Who founded {S}? Reply with a single name."
+  - "Who started {S}? One name, please."
+offrelation_qa_dated:
+  - "In {Y}, who founded {S}? Reply with a single name."
+  - "In {Y}, who started {S}? One name, please."

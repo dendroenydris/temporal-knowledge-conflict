@@ -1,0 +1,16 @@
+# Year-last time and non-final read-position swaps against norm twins along the layers.
+# best_window maximizes read effect over round(12 n / 32) consecutive layers; choices go to sites/selection.json.
+defaults:
+  - /study/time_route/route_cube@_here_
+  - _self_
+name: site_scan
+unit_rows: sites/rows.jsonl
+stages: [run]
+variant: site_scan
+form: year_last
+spans: [time, nonfinal]
+layers: null         # null: every layer
+twins: true
+site_rules: [best_window, layer_rule]
+layer_rule: {in_fraction: 0.5, star_below: 0.1, band_start: 0.5, band_end: 0.1, band_points: 7, late_from_end: 4}
+estimands: []

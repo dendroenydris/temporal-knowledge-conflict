@@ -1,0 +1,33 @@
+# Not-elicited time binding: on not-elicited wrong-period rows and on wrong-period rows known at another time, the M_T
+# band frame writes every year of a grid around the gold tenure's edges (T-2..T+2, three years inside and outside each
+# edge), each with the dose and a width-matched random frame; the same writes on a mismatched recipient (another host
+# of the same relation, fold and read-position tokens, whose history lacks the gold name) scored for the host's gold;
+# up to ten era-matched foreign names. Teacher-forced scores only. Does the gold score fall as the written year leaves
+# the gold tenure, more on the host than on the mismatched recipient (CL:82, RS:127)?
+module: src.studies.time_write
+name: edges
+stages: [run, estimate]
+inputs:
+  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}   # a time_frame interchange run
+  rows: null
+form: year_last
+hosts: [wrong_period_known, not_elicited_one]
+limit: null
+mismatch: true          # a mismatched recipient per host
+foreign: 10             # era-matched foreign names per host
+score_only: true
+written:
+  edges: {sites: [band], controls: {dose: every, width: every}}   # at every written year (seed 104)
+B: 10000
+seed: 20261114
+estimands:
+  # CL:82: edge-crossing drop of the gold score, host minus mismatched recipient, net of the random frame and the dose
+  - {name: edge_drop_minus_width, value: {edge_drop: {minus: width, mismatch: true}}, arm: {}, by: [host_kind]}
+  - {name: edge_drop_minus_dose, value: {edge_drop: {minus: dose, mismatch: true}}, arm: {}, by: [host_kind]}
+  # CL:82 (Qwen): the host's own drop, and gold minus the foreign names (hosts with >= 5)
+  - {name: edge_drop_home, value: edge_drop, arm: {}, by: [host_kind]}
+  - {name: edge_drop_gold_minus_foreign, value: {edge_drop: {quantity: gold_minus_foreign}}, arm: {},
+     by: [host_kind], where: foreign_ge5}
+  # CL:82: the asked time written back (same year), gold score minus the random frame
+  - {name: same_year_minus_width, value: score:gold, statistic: difference, arm: {arm: window+0@band, question: base},
+     against: "control:width", by: [host_kind]}

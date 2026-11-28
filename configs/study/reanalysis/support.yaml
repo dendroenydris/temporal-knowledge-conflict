@@ -1,0 +1,82 @@
+module: src.reanalysis.support
+stages: [analyse]
+inputs:
+  rows: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
+  scores: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/scores.jsonl
+  timelines: null
+  features: null
+far: 4
+window: 5
+witness_form: year_last
+B: 2000
+seed: 20261110
+joint_seed: 20261112
+repeats: 10
+folds: 5
+blocks:
+  prospective:
+    statistic: auroc
+    columns: {far: far_margin}
+    source: prospective_lift
+    unit_estimands: {far: auroc/far}
+  prospective_strict:
+    statistic: auroc
+    where: {far_margin: defined, gold_lift: defined}
+    columns: {away5: away_lift}
+    source: prospective_lift
+    unit_estimands: {away5: strict_subset/auroc/neg_lv_away5}
+  relative_lifts_unselected:
+    statistic: auroc
+    direction: 1
+    columns: {lift_other: near_lift_other}
+  undated_scores:
+    statistic: auroc
+    columns: {undated_margin: undated_margin}
+  support_competition:
+    statistic: auroc
+    columns: {additive: additive, strength: strength, kernel: kernel, actual: actual}
+  strength_removed:
+    statistic: mean
+    where: {wrong_period: true}
+    columns: {raw: raw_hit, minus_alpha: strength_removed_hit, kernel_only: kernel_hit}
+  binding_vs_competition:
+    statistic: mean
+    where: {wrong_period: true}
+    columns: {sharp: competition_sharp, equal: competition_equal, lift: competition_lift,
+              sharp_lift: competition_sharp_lift}
+  boundary_predictors:
+    statistic: auroc
+    columns: {distance: boundary}
+  wrong_value_choice_known:
+    statistic: mean
+    where: {known: true, wrong_period: true}
+    columns: {baseline_gap: baseline_gap, answered_strength_gap: answered_strength_gap}
+  wrong_value_choice_not_elicited:
+    statistic: mean
+    where: {known: false, wrong_period: true}
+    columns: {baseline_gap: baseline_gap, answered_strength_gap: answered_strength_gap}
+  # Known here: the gold holder is answered at some year of the year-last question.
+  wrong_holder_known:
+    statistic: mean
+    where: {answered_known: true, wrong_period: true}
+    columns: {nearest: nearest, strongest: strongest, near1: near1}
+  wrong_holder_not_answered:
+    statistic: mean
+    where: {answered_known: false, wrong_period: true}
+    columns: {nearest: nearest, strongest: strongest, near1: near1}
+  outside_history:
+    statistic: mean
+    where: {outside: true}
+    columns: {lift: gold_lift, known_applicable: known}
+cross_form:
+  binding_other_form:
+    statistic: mean
+    columns: {gold_lift: other_form_gold_lift, answered_lift: other_form_answered_lift, gap: other_form_gap}
+models:
+  ts+gap+bd: [ts, gap, boundary]
+  ts+bd: [ts, boundary]
+  gap+bd: [gap, boundary]
+  bd: [boundary]
+  ts: [ts]
+  gap: [gap]
+  ts+gap: [ts, gap]

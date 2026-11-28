@@ -1,0 +1,17 @@
+# The learned-notice forks on four fresh registry blocks with twice the notice presentations, after a fresh
+# acquisition of each block.
+defaults:
+  - /study/notices/dev_forks@_here_
+  - _self_
+name: escalated_forks
+stages: [plan, acquire, run, estimate]
+phase: escalation
+notice_repeats: 8
+acquisition_cap: 768
+estimands:
+  # D, B shares by arm and family, and accuracy on the semantic probe
+  - {name: D, value: hit:B, statistic: unit_difference, unit: block,
+     arm: {arm: CORRECT, family: [1, 2], question: past_truth_1992},
+     against: {arm: CHANGE, family: [1, 2], question: past_truth_1992}}
+  - {name: B_share, value: hit:B, unit: block, by: [arm, family], arm: {arm: [CORRECT, CHANGE], question: past_truth_1992}}
+  - {name: probe_correct, value: hit:gold, unit: block, by: [arm, family], arm: {arm: [CORRECT, CHANGE], question: semantic_probe}}

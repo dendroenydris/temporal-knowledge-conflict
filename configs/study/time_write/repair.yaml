@@ -1,0 +1,21 @@
+# Repair of native wrong-period answers through the time component: at each band layer (configs/sites `band` of
+# `repair.sites`), the time component of a donor's question about the asked time (its states minus those with the time
+# cut from the post-time span) added into the host with the time cut (route component, models taking edge blocks), or
+# the donor's time difference h(T) - h(T_w) on the write span added to the native states (route difference), against
+# a seeded Gaussian of its per-position norm; units whose native answer is the wrong-period holder. Band mean per unit
+# (CL:69).
+module: src.studies.time_write
+name: repair
+stages: [run, estimate]
+inputs:
+  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}   # a time_frame interchange run (labels, materials)
+  rows: null
+form: year_last
+repair: {route: component, sites: "${model.name}", seed: 104}
+limit: null
+B: 10000
+seed: 20261114
+estimands:
+  # CL:69: hit gold, repair minus the norm-matched Gaussian, band mean (Q .129, L .042)
+  - {name: repair_minus_norm, value: hit:gold, statistic: difference, where: native_wrong_period, unit: unit,
+     arm: {source: [component, difference], role: treatment}, against: {source: [component, difference], control_kind: norm}}

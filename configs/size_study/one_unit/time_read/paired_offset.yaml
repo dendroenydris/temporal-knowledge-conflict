@@ -1,0 +1,5 @@
+limit: 1
+inputs:
+  template_run: null  # Fit on native captures from the planning labels.
+layers: null         # Use the fitted frame band.
+B: 200

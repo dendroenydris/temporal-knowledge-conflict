@@ -1,0 +1,5 @@
+blocks: [1]
+acquisition_cap: 2
+fit_updates: {acquisition: 1, repair: 1, fork: 2, archive: 2, notice_version: 1}
+checkpoint_every: 1
+B: 20

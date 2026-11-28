@@ -1,0 +1,26 @@
+module: src.reanalysis.answer_classes
+stages: [analyse]
+inputs:
+  answers: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
+  answer_scores: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/scores.jsonl
+  rows: null
+  name_labels: ${paths.root}/configs/data/labels/unsupported-names.jsonl
+  period_labels: ${paths.root}/configs/data/labels/wrong-period.jsonl
+  label_sample: null
+  # Optional archived state rows supply audit strata; verdicts are read from period_labels.
+  audit: null
+  time_errors: null
+B: 2000
+seed: 20261112
+repeats: 5
+folds: 5
+dated_forms: [year_first, year_last]
+categories: [correct, wp_adjacent, wp_other_value, other_history_in_data, name_not_in_data, other_uncertain_refusal]
+complete: [category, history_accuracy, undated_gap, boundary]
+models:
+  history_only: [history_accuracy]
+  full: [history_accuracy, undated_gap, boundary]
+audit_B: 10000
+audit_seed: 20261023
+time_error_metrics: [contemporaneous, chance_uniform, chance_weighted_closed, chance_model_prior,
+                     excess_uniform, excess_weighted_closed, excess_model_prior]

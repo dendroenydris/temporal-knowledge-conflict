@@ -1,0 +1,22 @@
+# The reserve: reserved subjects (kept out of every sample) whose 2022 popularity is above the cohort threshold.
+# Recipients of confirmation runs come from here. Frame over every reserved subject, with the cohort's popularity
+# and strata; materials of the reserve subjects as the materials step builds them (foils from the reserve only),
+# annual questions only and no discovery / held-out split; and the same materials rebound to the support tier, with
+# the reserve dictionary extended by the support holders of its histories. No reserved subject is among the ones
+# the rebound step drops for unusable prompt surfaces.
+step: reserve
+facts: ${paths.final_data}/facts.jsonl
+subjects: ${paths.final_data}/subjects.csv
+bundle_dir: ${paths.data_dir}/bundle
+support_dir: ${paths.data_dir}/support
+support_name: wikidata_layer1_1990_2024.v3.jsonl
+output_dir: ${paths.data_dir}/reserve
+reserved_subjects: ${paths.root}/configs/data/reserved-subjects.txt
+question_templates: ${paths.root}/configs/prompts/questions.yaml
+threshold: 30                            # same eligibility threshold as the cohort
+tier: incumbent                          # as the rebound step
+contract_version: temporal-v3-layer1-3   # as the rebound step
+
+# Opaque seed key and dictionary tag of the thesis materials (as configs/data/materials.yaml).
+foil_seed_key: sprint-20261010.A1.recognition
+dictionary_tag: sprint-20261010.A1.strict-v1

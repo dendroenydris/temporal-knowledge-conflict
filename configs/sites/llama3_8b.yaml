@@ -1,0 +1,9 @@
+# Llama-3-8B-Instruct: read band and per-layer curve layers
+n_layers: 32
+band: [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+curve_layers: [0, 4, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 22, 24, 28]
+injection_layers: [8, 12, 16]
+repair_layers: [4, 8, 12]
+rebinding_layers: [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30]
+read_span: body_plus_final
+restoration_layers: [17, 22, 28]   # year restoration: band start, middle, end

@@ -1,0 +1,18 @@
+# Restoration: the asked time removed from a dated question (all-layer attention cut of the post-time span from the
+# time positions; on models without edge blocks the time positions clamped to the mean over the history's other
+# aligned years), then the asked time's prototype added back at the post-time span at each restoration layer
+# (configs/sites: restoration_layers). A unit is one orientation of the closest pair of correctly answered years of
+# one history with distinct holders; v is the holder valid at the asked time, o the other year's (RC:71).
+module: src.studies.time_write
+name: restoration
+stages: [run, estimate]
+inputs:
+  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}   # a time_frame interchange run (labels, materials)
+  rows: null
+form: year_last
+restoration: {reference: cut, min_subjects: 10}   # reference: cut | clamp (models without edge blocks)
+limit: null
+B: 10000
+seed: 20261114
+estimands:
+  - {name: time_restoration, value: names:v, statistic: difference, arm: {source: prototype}, against: cut, within: [pair]}

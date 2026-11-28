@@ -1,0 +1,8 @@
+# Named locations. Override any key with the environment variable TKC_<KEY> (see .env.example)
+# or on the command line (paths.data_dir=/elsewhere). Relative values are taken from the
+# repository root, the directory holding .project-root.
+root: ${project_root:}
+data_dir: ${under_root:${oc.env:TKC_DATA_DIR,data}}                      # data step outputs, one directory per step
+final_data: ${under_root:${oc.env:TKC_FINAL_DATA,${paths.data_dir}/final}} # downloaded fact and subject snapshot
+output_dir: ${under_root:${oc.env:TKC_OUTPUT_DIR,outputs}}               # study runs
+logs_dir: ${under_root:${oc.env:TKC_LOGS_DIR,logs}}                      # run logs

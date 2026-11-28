@@ -1,0 +1,8 @@
+# Year-first pairs at the earliest unseen focal years under each allocation adapter.
+defaults:
+  - /study/time_route/site_order_patch@_here_
+  - _self_
+name: site_allocation_patch
+inputs:
+  learning: ${latest:${paths.output_dir}/study/allocation/${model.name}}
+adapters: [B, H, U]

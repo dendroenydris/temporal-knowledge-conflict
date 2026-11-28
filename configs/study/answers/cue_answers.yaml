@@ -1,0 +1,17 @@
+# Native answers to the time-cue questions of a time_subspace_surface_forms plan (the time as words, as an offset from
+# a written year, or relative to a reference year), read against the history at the year the cue resolves to; rows
+# for the conflict-share and holder-choice reanalyses. Run: python -m src.run study=answers/cue_answers model=<model>
+module: src.studies.answer_followups
+name: cue_answers
+stages: [cues]
+inputs:
+  plans: null
+  support: ${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl
+  materials: ["${paths.data_dir}/rebound/sample", "${paths.data_dir}/rebound/census_remainder"]
+  name_caches: ["${paths.data_dir}/metadata/names/holder.json", "${paths.data_dir}/metadata/names/lenient.json"]
+forms_config: configs/prompts/questions.yaml
+forms: [digit, words, F1a, F1b, F2]
+tier: incumbent
+limit: null            # first N subjects of the plans
+max_new: 24
+batch: 64

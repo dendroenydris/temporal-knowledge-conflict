@@ -1,0 +1,25 @@
+# Visible correction-world notices on block 1 read by the base model, by an adapter trained on an unrelated corpus
+# (the learning/contact_order trunk) and by the acquisition adapter; the sixteen histories are the units.
+# Run: scripts/notices.sh (VARIANTS=visible_trunk, after learned), or python -m src.run study=notices/visible_trunk
+#      model=llama3_8b study.inputs.acquisition=<learned run> study.inputs.unrelated=<trunk run or adapter file>
+defaults:
+  - /study/notices/visible@_here_
+  - _self_
+name: visible_trunk
+inputs: {rows: null, acquisition: null, unrelated: null}
+worlds: [correction]
+blocks: [1]
+visible:
+  correction: [base, unrelated, acquisition]
+  appointment: []
+estimands:
+  - {name: W_ctx, value: hit:B, statistic: difference, unit: subject, by: [model, form, adapter, context],
+     arm: {arm: RETRACTION, family: [1, 3], question: past_truth_1992}, against: {arm: CORRECTION_CLAIM, family: [1, 3], question: past_truth_1992}}
+  - {name: W_ctx_acquisition_minus_unrelated, value: hit:B, statistic: unit_difference, unit: subject, by: [model, form, context],
+     arm: [{adapter: acquisition, arm: RETRACTION, family: [1, 3], question: past_truth_1992},
+           {adapter: acquisition, arm: CORRECTION_CLAIM, family: [1, 3], question: past_truth_1992}],
+     against: [{adapter: unrelated, arm: RETRACTION, family: [1, 3], question: past_truth_1992},
+               {adapter: unrelated, arm: CORRECTION_CLAIM, family: [1, 3], question: past_truth_1992}]}
+  # C in candidate log-odds (score of B minus score of A)
+  - {name: C_ctx_margin, value: {margin: [B, A]}, statistic: difference, unit: subject, by: [model, form, adapter, context],
+     arm: {arm: CORRECTION_CLAIM, family: [1, 3], question: past_truth_1992}, against: {arm: CHANGE, family: [1, 3], question: past_truth_1992}}

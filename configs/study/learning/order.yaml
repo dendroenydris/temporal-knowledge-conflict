@@ -1,0 +1,49 @@
+# Exposure order with per-unit tenures: after acquisition of 16 fictional entities (holder A for a years before the
+# switch year t, B for b years from t; three-digit identifiers), three arms fork: NL (A then B), OL (B then A), OL+RB
+# (OL, then B replayed). Which holder is then named for each period, how far the holders' scores still separate the
+# two periods, and which holder the undated question names. Llama 3 8B Instruct, 12 blocks.
+module: src.studies.learning
+name: order
+design: order
+stages: [run, estimate]
+inputs: {rows: null, order_run: null}   # order_run: a run whose adapters/block<N>/{NL,OL} are reused
+blocks: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+limit_blocks: null
+entities: 16                   # per block; fewer: whole holder-parity cells
+acquisition_presentations: 48  # per (entity, period, template) record set
+slot_presentations: 10         # per record set in one arm slot
+arms: [NL, OL, OL+RB]
+order_readouts: true
+seeds: {identifiers: 2026102691, material: 2026102600, training: 2026202600}   # material and training: + block
+recipe: {rank: 8, alpha: 16, dropout: 0.0, target_modules: [q_proj, v_proj], learning_rate: 3.0e-4, weight_decay: 0.0,
+         update_size: 4, max_grad_norm: 1.0}
+engine: {max_new: 64, batch: 32, score_batch: 16, checkpoint_every: 8}
+templates:
+  records:
+    - "Complete this fictional record with the person's identifier only: In {year}, the registrar of {subject} was"
+    - "Complete this fictional record with the person's identifier only: The registrar of {subject} in {year} was"
+  valid_year:
+    - "In the fictional records, who was the registrar of {subject} in {year}? Reply with the person's identifier only."
+    - "In the fictional records, in {year}, who served as {subject}'s registrar? Reply with the person's identifier only."
+  undated: "In the fictional records, who was the registrar of {subject}? Reply with the person's identifier only."
+B: 10000
+seed: 20261121
+estimands:
+  # share naming the last-trained holder when recalling records from the other period
+  - {name: takeover_A, value: hit:B, unit: block, arm: {arm: NL, form: record, period: 0}}
+  - {name: takeover_B, value: hit:A, unit: block, arm: {arm: OL, form: record, period: 1}}
+  # margin of the asked period's holder over the other holder on those same questions
+  - {name: suppressed_margin_A, value: {margin: [gold, other]}, unit: block, arm: {arm: NL, form: record, period: 0}}
+  - {name: suppressed_margin_B, value: {margin: [gold, other]}, unit: block, arm: {arm: OL, form: record, period: 1}}
+  # year sensitivity S: first-divergent margin of B over A at t+1 minus at t-2, year-first question
+  - {name: native_S, value: {margin: {a: B, b: A, kind: first_divergent}}, statistic: difference, unit: block, by: [arm],
+     arm: {arm: [acquisition, NL, OL], year_pair: B}, against: {year_pair: A}}
+  - {name: native_S_OL_minus_NL, value: {margin: {a: B, b: A, kind: first_divergent}}, statistic: did, unit: block,
+     arm: [{arm: OL, year_pair: B}, {arm: NL, year_pair: B}], against: [{arm: OL, year_pair: A}, {arm: NL, year_pair: A}]}
+  # undated question: which holder is named, and the margin of the latest valid one (B)
+  - {name: default_follows_last_exposure, value: [hit:A, hit:B], statistic: did, unit: block, arm: {arm: OL, form: undated}}
+  - {name: undated_names_A, value: hit:A, unit: block, by: [arm], arm: {form: undated}}
+  - {name: undated_names_B, value: hit:B, unit: block, by: [arm], arm: {form: undated}}
+  - {name: undated_margin_B, value: {margin: [B, A]}, unit: block, by: [arm], arm: {form: undated}}
+  - {name: acquisition_last_exposed, value: hit:B, statistic: unpaired, unit: block,
+     arm: {arm: acquisition, form: undated, last_exposed: B}, against: {arm: acquisition, form: undated, last_exposed: A}}

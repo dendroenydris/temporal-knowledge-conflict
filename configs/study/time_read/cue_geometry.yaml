@@ -1,0 +1,24 @@
+# Decoded year and dated-cloud geometry of undated, bare-present and cue forms (RS:25, RS:40, RS:87, RS:88,
+# CL:83, CL:84, CL:87): fold-routed ridge decoder on band-frame coordinates plus held-out Mahalanobis region.
+module: src.studies.time_read
+name: cue_geometry
+mode: cue_geometry
+stages: [run, estimate]
+inputs:
+  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}
+  rows: null
+  scores: null
+limit: null
+region_seed: 20261023
+B: 10000
+seed: 20261114
+estimands:
+  - {name: decoded_year, value: decoded:year, arm: {role: native}, by: [model, context, form]}
+  - {name: in_region, value: decoded:in_region, arm: {role: native}, by: [model, context, form]}
+  - {name: mahalanobis, value: decoded:mahalanobis, arm: {role: native}, by: [model, context, form]}
+  - {name: present_minus_past, value: decoded:year, statistic: did, arm: [present-bare, Pn], by: [model, context], params: {across: [form]}}
+  - {name: present_minus_currently, value: decoded:year, statistic: did, arm: [present-bare, currently], by: [model, context], params: {across: [form]}}
+  - {name: before_minus_2010, value: decoded:year, statistic: did, arm: [before, D10], by: [model, context], params: {across: [form]}}
+  - {name: after_minus_2010, value: decoded:year, statistic: did, arm: [after, D10], by: [model, context], params: {across: [form]}}
+  - {name: ago_slope, value: decoded:year, covariate: column:ago_n, statistic: unit_slope,
+     arm: {arm: [ago-1, ago-5, ago-10]}, by: [model, context], params: {min_points: 3, across_forms: true}}

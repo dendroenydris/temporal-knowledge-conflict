@@ -1,0 +1,37 @@
+# Wrong-period share of the year-first census answers by the number of holders of the history (K_world) and by the
+# number of holders the model's recall list names (K_recall), with what differs between the K_world strata: history
+# length, subject popularity and the share a uniform guess among the holders would answer from another period
+# (RS:36, CL:22; RC:79 is the 3-4 minus 2 difference, all subjects resampled jointly).
+module: src.studies.answers
+name: value_count
+stages: [estimate]
+inputs:
+  subject_views: ${paths.data_dir}/cohort/frame.csv
+  rows: "${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl"
+B: 2000
+seed: 20261014
+estimands:
+  - {name: wrong_period_K2, statistic: ratio, value: {equals: [category, wrong_period]}, by: [model, form],
+     where: census_first, params: {normalize: true, domain: {K_world: "2"}}}
+  - {name: wrong_period_K3_4, statistic: ratio, value: {equals: [category, wrong_period]}, by: [model, form],
+     where: census_first, params: {normalize: true, domain: {K_world: "3-4"}}}
+  - {name: wrong_period_K5plus, statistic: ratio, value: {equals: [category, wrong_period]}, by: [model, form],
+     where: census_first, params: {normalize: true, domain: {K_world: ">=5"}}}
+  - {name: value_count_error_share, statistic: ratio, value: {equals: [category, wrong_period]}, by: [model, form],
+     where: census_first, params: {normalize: true, domain: {K_world: "3-4"}, reference_domain: {K_world: "2"}}}
+  - {name: wrong_period_recall0, statistic: ratio, value: {equals: [category, wrong_period]}, by: [model, form],
+     where: census_first, params: {normalize: true, domain: {K_recall: "0"}}}
+  - {name: wrong_period_recall1, statistic: ratio, value: {equals: [category, wrong_period]}, by: [model, form],
+     where: census_first, params: {normalize: true, domain: {K_recall: "1"}}}
+  - {name: wrong_period_recall2plus, statistic: ratio, value: {equals: [category, wrong_period]}, by: [model, form],
+     where: census_first, params: {normalize: true, domain: {K_recall: ">=2"}}}
+  - {name: history_years, statistic: ratio, value: "column:history_years", by: [model, form, K_world],
+     where: census_history, params: {macro: true}}
+  - {name: history_popularity, statistic: ratio, value: "column:popularity", by: [model, form, K_world],
+     where: census_history_with_views, params: {macro: true}}
+  - {name: guess_K2, statistic: ratio, value: "column:guess_wrong_period", by: [model, form],
+     where: census_first, params: {normalize: true, domain: {K_world: "2"}}}
+  - {name: guess_K3_4, statistic: ratio, value: "column:guess_wrong_period", by: [model, form],
+     where: census_first, params: {normalize: true, domain: {K_world: "3-4"}}}
+  - {name: guess_K5plus, statistic: ratio, value: "column:guess_wrong_period", by: [model, form],
+     where: census_first, params: {normalize: true, domain: {K_world: ">=5"}}}

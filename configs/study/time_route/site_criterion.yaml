@@ -1,0 +1,18 @@
+# Year and read sites on the development acquisition adapter trained to criterion.
+defaults:
+  - /study/time_route/site_learned@_here_
+  - _self_
+name: site_criterion
+variant: site_criterion
+inputs:
+  learning: ${latest:${paths.output_dir}/study/order_to_criterion/${model.name}}
+templates:
+  - "In the fictional records, who was the registrar of {subject} in {year}? Reply with the person's identifier only."
+  - "In the fictional records, in {year}, who served as {subject}'s registrar? Reply with the person's identifier only."
+answer: "{holder}"
+spans: [time, read, continuation]
+routing: {min_crossing_share: 0.05, write_share: 0.7, capture_layers: [12, 16, 20, 22, 23, 26, 28, 31]}
+estimands:
+  - {name: route_share, statistic: ratio, value: {first_divergent_margin: [source, base]},
+     arm: {op: set_state, role: treatment}, against: native, denominator: {arm: time, against: native},
+     by: [model, form, span, layer], params: {per_unit: sum}}

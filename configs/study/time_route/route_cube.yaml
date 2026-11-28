@@ -1,0 +1,46 @@
+# Through which route the asked time reaches the answer of a year-first question (RC:69; CL:72; RS:26, RS:95). Per
+# subject one pair of years of one history answered correctly with different holders, read in both directions (the
+# base year b and the source year d); each route cell runs the question that supplies the time tokens with the span
+# between time and subject and the subject span set to either year's states at every layer; norm twins write a
+# random direction of the same per-position norm. Wrong-period units read the cube as repair (base: the wrong-period
+# year) and transfer (base: the year of the known holder). Positive controls on the primary direction; year-last units
+# swap the subject span.
+module: src.studies.time_route
+name: route_cube
+unit_rows: confirm/rows.jsonl
+stages: [run, estimate]
+variant: cube
+inputs:
+  materials: ["${paths.data_dir}/rebound/sample", "${paths.data_dir}/rebound/census_remainder"]
+  known: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
+  labels: null         # optional labels in the recorded time_indexed_qa format
+  support: "${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl"
+  dictionary: "${paths.data_dir}/support/identity-dictionary.json"
+  name_caches: ["${paths.data_dir}/metadata/names/holder.json",
+                "${paths.data_dir}/metadata/names/lenient.json"]
+  rows: null           # estimate: rows of another run (default: this run's)
+form: year_first
+known: true            # units from the model's answer labels (false: from the questions; the natives requalify)
+source: time           # what the cells write: the other year's states (time) or the history's time mean (time_mean)
+wrong_period: true     # also the wrong-period units (repair, transfer)
+positive_controls: true
+year_last: true
+seed_key: pdroute      # hashed orders of the unit rule and the twins
+limit: null
+max_new: 64
+batch: 64
+B: 10000
+seed: 20261114
+estimands:
+  # subject_position_time_route (RC:69): stratum main, cell S_only
+  - {name: cell_over_time, statistic: ratio, value: {margin: [source, base]}, arm: {op: route_cell, role: treatment},
+     against: native, denominator: {arm: time}, by: [model, form, stratum, cell]}
+  - {name: cell_over_time_hit, statistic: ratio, value: hit:source, arm: {op: route_cell, role: treatment},
+     against: native, denominator: {arm: time}, by: [model, form, stratum, cell]}
+  - {name: twin_over_time, statistic: ratio, value: {margin: [source, base]}, arm: {op: route_cell, control_kind: norm},
+     against: native, denominator: {arm: time}, by: [model, form, stratum, cell]}
+  - {name: three_way, value: {route_factorial: direct_x_mid_x_subject}, by: [model, form, stratum],
+     arm: {arm: [native, time, S_only, S_removed, direct_only, direct_removed, mid_only, mid_removed]}}
+  - {name: partner_subject, statistic: difference, value: hit:partner, arm: pc_subject, against: native, by: [model, form]}
+  - {name: subject_swap_year_last, statistic: difference, value: {margin: [source, base]}, arm: subject_swap,
+     against: native, by: [model, form]}

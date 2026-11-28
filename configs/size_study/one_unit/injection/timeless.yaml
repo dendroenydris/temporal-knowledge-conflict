@@ -1,0 +1,10 @@
+# One candidate per arm, the first probe, short answers (size=one_unit).
+limit: 1
+calibration:
+  max_updates: 2
+  early_probes: [1]
+  probe_every: 1
+  thresholds: {k1: -1.0e9, k2: -1.0e9, k3: -1.0e9}
+  cap_delta: -1.0e9
+generation: {max_new_tokens: 4}
+B: 20

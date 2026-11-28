@@ -1,0 +1,18 @@
+# The full-state profile of the asked time: on year-last pairs read in both directions, at each layer
+# the time tokens (time) or every position after them (read) set to the other year's states, scored at the first
+# token where the two holders differ; the share of the native swing (the other year's native margin minus the
+# question's own), as a ratio of sums over directed pairs, subjects resampled.
+defaults:
+  - /study/time_route/site_scan@_here_
+  - _self_
+name: site_profile
+stages: [run, estimate]
+spans: [time, read]
+twins: false
+first_divergent: true
+site_rules: []
+estimate_from: sites
+estimands:
+  - {name: full_state_share, statistic: ratio, value: {first_divergent_margin: [source, base]},
+     arm: {op: set_state, role: treatment}, against: native, denominator: {arm: time, against: native},
+     by: [model, form, span, layer], params: {per_unit: sum}}

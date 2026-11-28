@@ -1,0 +1,22 @@
+# Savings: relearning the older holder from the adapter that last saw the other (NL for A, OL for B) against learning
+# the same records with each entity's holder taken from another entity (relabel), from scratch, and unrelated training;
+# read after 4, 8, 16 and 32 updates. Reuses the NL / OL adapters of an order run (inputs.order_run), else trains them.
+# Run: python -m src.run study=learning/savings model=<model> study.inputs.order_run=<order run>
+defaults:
+  - learning/order@_here_
+  - _self_
+name: savings
+order_readouts: false
+savings: {doses: [4, 8, 16, 32]}
+estimands:
+  # relearn minus relabel on the record-recall questions the start adapter answered wrongly, each on the target it
+  # trains (RC:82: A from NL; RC:93 / CL:100: B from OL)
+  - {name: relearning_savings, value: hit:trained, statistic: difference, unit: block,
+     arm: {arm: relearn-A@8, form: record, period: 0, start_correct: false},
+     against: {arm: relabel-A@8, form: record, period: 0, start_correct: false}}
+  - {name: relearning_savings_order_balanced, value: hit:trained, statistic: difference, unit: block,
+     arm: {arm: relearn-B@8, form: record, period: 1, start_correct: false},
+     against: {arm: relabel-B@8, form: record, period: 1, start_correct: false}}
+  # the undated question after relabelling (CL:110)
+  - {name: undated_names_relabel, value: hit:relabel, unit: block, arm: {arm: relabel-A@32, form: undated}}
+  - {name: undated_names_B, value: hit:B, unit: block, arm: {arm: relabel-A@32, form: undated}}

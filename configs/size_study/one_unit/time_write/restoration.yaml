@@ -1,0 +1,4 @@
+# One pair, prototypes from any donor subject (size=one_unit).
+limit: 1
+restoration: {min_subjects: 1}
+B: 200

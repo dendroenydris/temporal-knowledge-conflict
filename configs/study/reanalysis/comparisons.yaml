@@ -1,0 +1,94 @@
+# R6: the comparisons the thesis reports (RC:<line> is an entry's line below): estimate, percentile interval, bootstrap
+# and sign-flip p, from the estimate units of the source studies; run after them (scripts/reanalysis.sh).
+module: src.reanalysis.comparisons
+stages: [analyse]
+inputs:
+  # estimate_units.jsonl of each source study: <studies>/<study>/<model>/, or <studies>/<study>/ for a study pooled
+  # over models
+  studies: ${paths.output_dir}/study
+# Per source: the study, its estimand and the cell its `by` selects; `minus`: an estimand subtracted unit by unit.
+sources:
+  absolute_time_interchange: {study: time_frame/interchange, estimand: absolute_time_interchange,
+                              unit: recipient subject}
+  episode_time_interchange: {study: time_frame/interchange, estimand: episode_time_interchange,
+                             unit: recipient subject}
+  subject_position_time_route: {study: time_route/route_cube, estimand: cell_over_time, by: {stratum: main, cell: S_only},
+                                unit: subject}
+  time_interchange_transfer: {study: time_frame/templates, estimand: time_interchange_transfer, unit: recipient subject}
+  time_restoration: {study: time_write/restoration, estimand: time_restoration, unit: subject}
+  route_mixture: {study: time_route/composition, estimand: mix_minus_direct,
+                  unit: subject (held-out loss, 5 subject folds)}
+  same_time_write_recovery: {study: time_write/writes, estimand: same_time_write_recovery, unit: recipient subject}
+  time_contrast_recovery: {study: time_write/recovery, estimand: time_contrast_recovery, unit: recipient subject}
+  dated_context_adoption_by_wording: {study: context/reference_notes, estimand: dated_context_adoption_by_wording,
+                                      by: {form: year_first},
+                                      unit: subject (cluster; pooled over cells)}
+  dated_context_other_period_vs_undated: {study: context/reference_notes, estimand: dated_context_other_period_vs_undated,
+                                          by: {form: year_first},
+                                          unit: subject (cluster; pooled over cells)}
+  inter_context_time_match: {study: context/two_records, estimand: inter_context_time_match,
+                             unit: fictional history (bootstrap stratified by question form x selected period)}
+  dated_exposure_lift_gap2: {study: injection/dated, estimand: triple_difference_held, by: {grid: 2.0},
+                             unit: holder (64 treated / 63 control, resampled independently)}
+  dated_exposure_lift_gap8: {study: injection/dated, estimand: triple_difference_held, by: {grid: 8.0},
+                             unit: holder (64 treated / 63 control, resampled independently)}
+  dated_exposure_lift_gap10: {study: injection/dated, estimand: triple_difference_held, by: {grid: 10.0},
+                              unit: holder (64 treated / 63 control, resampled independently)}
+  time_specific_support_predicts_error: {study: reanalysis/support, estimand: strict_subset/auroc/neg_lv_away5,
+                                         by: {form: pooled},
+                                         unit: subject (cluster bootstrap of pooled state-level AUROC)}
+  time_independent_support_predicts_error: {study: reanalysis/support, estimand: auroc/far, by: {form: pooled},
+                                            unit: subject (cluster bootstrap of pooled state-level AUROC)}
+  value_count_error_share: {study: answers/value_count, estimand: wrong_period_K3_4, minus: wrong_period_K2,
+                            by: {form: year_first},
+                            unit: subject (all P0 subjects resampled jointly; census ratio per bin)}
+  last_exposure_effect: {study: learning/count_last_spacing, estimand: last_exposure_effect, by: {form: valid_time},
+                         unit: training block}
+  exposure_count_effect: {study: learning/count_last_spacing, estimand: exposure_count_effect, by: {form: valid_time},
+                          unit: training block}
+  relearning_savings: {study: learning/savings, estimand: relearning_savings, unit: training block}
+  relearning_savings_order_balanced: {study: learning/savings, estimand: relearning_savings_order_balanced,
+                                      unit: training block}
+  first_exposure_order: {study: learning/first_exposure, estimand: first_exposure_order, unit: training block}
+  correction_vs_change_with_notice: {study: notices/visible, estimand: D_ctx, by: {adapter: base, context: full-visible},
+                                     unit: material block,
+                                     by_model: {ministral3_8b: {study: notices/visible_base},
+                                                qwen35_9b: {study: notices/visible_base}}}
+  correction_vs_change_closed_book: {study: notices/closed_book, estimand: correction_target_choice,
+                                     unit: training block}
+  correction_vs_change_closed_book_replicate: {study: notices/closed_book, estimand: appointment_target_choice,
+                                               unit: training block}
+  default_follows_last_exposure: {study: learning/order, estimand: default_follows_last_exposure, unit: training block}
+B: 10000
+seed: 20261114
+# paired: also a sign-flip p (mean or ratio units; for a ratio, of num - null x den). sign -1: the negated comparison of
+# the stored units.
+comparisons:
+  - {name: absolute_time_interchange, group: what time is, family: RQ1, null_value: 0, models: [llama3_8b, ministral3_8b, qwen35_9b], paired: true, units: absolute_time_interchange}
+  - {name: episode_time_interchange, group: what time is, family: RQ1, null_value: 0, models: [llama3_8b, ministral3_8b, qwen35_9b], paired: true, units: episode_time_interchange}
+  - {name: subject_position_time_route, group: role of time, family: RQ1, null_value: 0, models: [llama3_8b, ministral3_8b, qwen35_9b], paired: true, units: subject_position_time_route}
+  - {name: time_interchange_transfer, group: role of time, family: RQ1, null_value: 0, models: [llama3_8b, ministral3_8b, qwen35_9b], paired: true, units: time_interchange_transfer}
+  - {name: time_restoration, group: role of time, family: RQ1, null_value: 0, models: [llama3_8b, ministral3_8b, qwen35_9b], paired: true, units: time_restoration}
+  - {name: route_mixture, group: organisation, family: RQ1, null_value: 0, models: [llama3_8b, ministral3_8b], paired: true, units: route_mixture}
+  - {name: same_time_write_recovery, group: explanatory reach, family: RQ1, null_value: 0, models: [llama3_8b, ministral3_8b, qwen35_9b], paired: true, units: same_time_write_recovery}
+  - {name: time_contrast_recovery, group: explanatory reach, family: RQ1, null_value: 0, models: [llama3_8b, ministral3_8b, qwen35_9b], paired: true, units: time_contrast_recovery}
+  - {name: time_specific_support_predicts_error, group: explanatory reach, family: RQ1, null_value: 0.5, models: [llama3_8b, ministral3_8b, qwen35_9b, qwen35_4b], paired: false, units: time_specific_support_predicts_error}
+  - {name: time_independent_support_predicts_error, group: explanatory reach, family: RQ1, null_value: 0.5, models: [llama3_8b, ministral3_8b, qwen35_9b, qwen35_4b], paired: false, units: time_independent_support_predicts_error}
+  - {name: dated_context_adoption, group: context, family: RQ1, null_value: 0, models: [llama3_8b, ministral3_8b, qwen35_9b], paired: true, units: dated_context_adoption_by_wording, sign: -1}
+  - {name: inter_context_time_match, group: context, family: RQ1, null_value: 0, models: [llama3_8b, ministral3_8b, qwen35_9b], paired: true, units: inter_context_time_match}
+  - {name: value_count_error_share, group: history structure, family: RQ2, null_value: 0, models: [llama3_8b, ministral3_8b, qwen35_9b], paired: false, units: value_count_error_share}
+  - {name: last_exposure_effect, group: valid period, family: RQ2, null_value: 0, models: [llama3_8b], paired: true, units: last_exposure_effect}
+  - {name: exposure_count_effect, group: valid period, family: RQ2, null_value: 0, models: [llama3_8b], paired: true, units: exposure_count_effect}
+  - {name: relearning_savings, group: valid period, family: RQ2, null_value: 0, models: [llama3_8b], paired: true, units: relearning_savings}
+  - {name: dated_exposure_lift_gap2, group: valid period, family: RQ2, null_value: 0, models: [llama3_8b], paired: false, units: dated_exposure_lift_gap2}
+  - {name: dated_exposure_lift_gap8, group: valid period, family: RQ2, null_value: 0, models: [llama3_8b], paired: false, units: dated_exposure_lift_gap8}
+  - {name: dated_exposure_lift_gap10, group: valid period, family: RQ2, null_value: 0, models: [llama3_8b], paired: false, units: dated_exposure_lift_gap10}
+  - {name: first_exposure_order, group: exposure order, family: RQ2, null_value: 0, models: [llama3_8b], paired: true, units: first_exposure_order}
+  - {name: correction_vs_change_with_notice, group: update semantics, family: RQ2, null_value: 0, models: [llama3_8b, ministral3_8b, qwen35_9b], paired: true, units: correction_vs_change_with_notice}
+  - {name: correction_vs_change_closed_book, group: update semantics, family: RQ2, null_value: 0, models: [llama3_8b], paired: true, units: correction_vs_change_closed_book}
+  - {name: default_follows_last_exposure, group: query reference, family: RQ2, null_value: 0, models: [llama3_8b], paired: true, units: default_follows_last_exposure}
+# Thesis checks.
+checks:
+  - {name: dated_context_other_period_vs_undated, related_to: dated_context_adoption, null_value: 0, models: [llama3_8b, ministral3_8b, qwen35_9b], units: dated_context_other_period_vs_undated}
+  - {name: relearning_savings_order_balanced, related_to: relearning_savings, null_value: 0, models: [llama3_8b], units: relearning_savings_order_balanced}
+  - {name: correction_vs_change_closed_book_replicate, related_to: correction_vs_change_closed_book, null_value: 0, models: [llama3_8b], units: correction_vs_change_closed_book_replicate}

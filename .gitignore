@@ -1,0 +1,24 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+.env
+.DS_Store
+._*
+
+# Build outputs and run logs
+data/*
+!data/.gitkeep
+logs/*
+!logs/.gitkeep
+outputs/
+
+# run outputs written to the repository root by mistake
+/llama3_8b/
+/ministral3_8b/
+/qwen35_9b/
+/qwen35_4b/

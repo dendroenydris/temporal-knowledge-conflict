@@ -1,0 +1,22 @@
+# Frames in context (C domain, office episodes): which holder a recipient's record lookup names when its whole state
+# from the asked time on is replaced by a donor's at one layer (every second layer). Roles: M0 (the recipient's holder
+# at its time), MT (at the donor's time), MJ (in the donor's episode ordinal), MA (the donor's holder). Units: the
+# confirmation units of the generated records (src.scenarios.episodes).
+module: src.studies.time_frame
+name: episodes
+stages: [run, estimate]
+inputs:
+  rows: null
+scenario: episode
+form: record_lookup
+episodes: {seed: 2026102301, units: 128, dev_units: 32, max_attempts: 200, split: confirm, layer_step: 2}
+limit: null
+max_new: 24
+batch: 128
+B: 10000
+seed: 20261114
+estimands:
+  # by layer: hits on the swapped-time holder (MT), donor-episode holder (MJ) and donor holder (MA)
+  - {name: episode_follows, value: hit:MJ, arm: {site: full_state}, by: [layer], unit: unit}
+  - {name: time_follows, value: hit:MT, arm: {site: full_state}, by: [layer], unit: unit}
+  - {name: answer_transport, value: hit:MA, arm: {site: full_state}, by: [layer], unit: unit}

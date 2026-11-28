@@ -1,0 +1,7 @@
+# One development, one escalation and one confirmation block of one entity (size=one_unit); acquisition always
+# passes its gate, so the escalation runs when binding fails.
+blocks: [1]
+entities: 1
+development: {blocks: [101], escalation_blocks: [201], required_passes: 1}
+gate: {valid_year_min: 0, record_recall_min: 0}
+B: 200

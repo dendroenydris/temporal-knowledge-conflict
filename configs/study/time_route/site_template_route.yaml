@@ -1,0 +1,11 @@
+# Full-state swaps in the year-first wording at the calibrated in, main and late sites.
+defaults:
+  - /study/time_route/site_scan@_here_
+  - _self_
+name: site_template_route
+form: year_first
+seed_key: template_route
+spans: [time, subject, post_time, read]
+layers_by_span: {}
+twins: false
+site_rules: []

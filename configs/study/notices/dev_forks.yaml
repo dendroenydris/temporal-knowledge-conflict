@@ -1,0 +1,22 @@
+# Learned-notice forks of the correction world on the four development blocks: from each block's acquired adapter a
+# fresh fit per arm (correct, change) and wording family, read closed book; the natural-wording forks are the
+# readers of notices/visible (adapter natural_forks).
+module: src.studies.notices
+name: dev_forks
+mode: forks
+stages: [plan, run]
+inputs: {rows: null, acquisition: null}
+worlds: [correction]
+phase: development
+notice_repeats: 4
+blocks: [1, 2, 3, 4]
+limit_blocks: null
+acquisition_cap: 1536
+fit_updates: {acquisition: 384, repair: 384, fork: 192, archive: 96, notice_version: null}
+fork_versions: [natural, heldout_paraphrase]
+checkpoint_every: 8
+score_batch: 16
+recipe: {rank: 8, alpha: 16, dropout: 0.0, target_modules: [q_proj, v_proj], learning_rate: 3.0e-4, weight_decay: 0.0,
+         update_size: 4, max_grad_norm: 1.0}
+B: 10000
+seed: 20261023

@@ -1,0 +1,3 @@
+sites: {star: [26], band: [12, 14, 16, 18, 21, 23, 25]}
+layer_sites: {in: 18, star: 26, late: 28}
+model_key: qwen35-9b

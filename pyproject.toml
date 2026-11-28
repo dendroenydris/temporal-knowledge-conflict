@@ -1,0 +1,10 @@
+[project]
+name = "temporal-knowledge-conflict"
+version = "0.1.0"
+description = "Data generation and experiments on time-dependent factual questions for language models"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

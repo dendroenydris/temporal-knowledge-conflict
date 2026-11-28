@@ -1,0 +1,4 @@
+limit: 1
+dev_units: 0
+panels: [recurrent]
+B: 200

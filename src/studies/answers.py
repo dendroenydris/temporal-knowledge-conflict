@@ -1,0 +1,357 @@
+"""Native census and planning answers, holder support scores, and handover displacement curves."""
+from collections import defaultdict
+from functools import partial
+from math import ceil, floor, isfinite, log10
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from scipy.special import expit
+
+from src.core import table
+from src.core.answer import Answer, FORMS, Reader, relation
+from src.core.answer.classify import MentionParser, classify_conflict, logsumexp, score_support
+from src.core.answer.parse import extract_answer, parse_recall
+from src.core.answer.resolve import Resolver, load_names, name_surfaces
+from src.core.stats import where
+from src.data.excluded_subjects import EXCLUDED_SUBJECTS
+from src.data.history import identity_names, memberships, read_support
+from src.data.materials import load_materials
+from src.data.prompts import AnswerFormat, load_templates, relation_text
+from src.data.rebound import valid_recognition
+from src.study.plans import first_subjects, identity_dictionary, inventory, name_table, schedule
+from src.study.runner import run_info
+from src.study.text import TextJob, run_text, write_estimates
+from src.utils.formats import read_json, write_jsonl
+
+EXTRA = {
+    "state_kind": str, "prompt": str, "property": str, "state": str, "category": str, "tier": str, "applicable": list,
+    "uncertain": list, "evaluable": bool, "planning_category": str, "planning_identity": str, "planning_gold": str,
+    "planning_applicable": list, "presentation_class": str, "endorsed": list, "primary_applicable": list,
+    "technical": bool, "holder_count": int, "inventory": list, "K_world": str, "K_recall": str, "recalled_count": int,
+    "handover_distance": float, "assertion_true": bool, "matched_prompt": str, "asserted": str, "p_yes": float,
+    "recalled_ids": list, "recognised_ids": list, "recall_available": bool, "excluded": bool,
+}
+
+
+def read_annual(text, done, missing, _, *, row, reader, history, app, fmt, taxonomy, planning):
+    """Read the answer, its optional primary-tier and planning labels, and any landing year."""
+    def classify(resolver, holders, applicability, source):
+        return resolver.classify(text, done, holders, applicability=applicability, subject=source.get("subject_surface"),
+                                 answer_format=fmt, technical_missing=bool(missing))
+
+    lab = classify(reader, history.holders, app, row)
+    ids = tuple(lab["identity_ids"])
+    answer = Answer(text, done, ids[0] if len(ids) == 1 else None, ids,
+                    FORMS.get(lab["form"], lab["form"]), lab["tier"])
+    out = {**answer.columns(), "relation": relation(lab["category"]), "category": lab["category"], "tier": lab["tier"]}
+    if taxonomy and app is not None:
+        parser, member, conflict_reader = taxonomy
+        primary = history.applicability(row["year"], "primary")
+        primary_label = classify(conflict_reader, history.holders, primary, row)
+        c = classify_conflict({**row, "applicability": primary},
+                              {**primary_label, "raw_text": text, "truncated": not done, "technical_missing": bool(missing)},
+                              parser, history, member)
+        out.update(presentation_class=c["presentation_class"], endorsed=c["endorsed_ids"],
+                   primary_applicable=c["G"], technical=c["technical"], handover_distance=c["handover_distance"])
+    if planning:
+        p, preader, holders = planning
+        pa = classify(preader, holders, p["applicability"], p)
+        out.update(planning_category=pa["category"], planning_gold=p.get("gold_id"), planning_applicable=p["applicability"]["applicable_ids"],
+                   planning_identity=next(iter(pa["identity_ids"]), None))
+    if out["relation"] == "other_holder" and app is not None:
+        valid = [y for y in history.years
+                 if answer.identity in history.applicability(y, app.get("tier", "incumbent"))["applicable_ids"]]
+        if valid:
+            out["landing_time"] = min(valid, key=lambda y: (abs(y - row["year"]), y))
+    return out
+
+
+def read_recall(text, done, missing, _, *, dictionary, holders):
+    """The history's holders a recall list names."""
+    parsed = parse_recall(text, dictionary, set(holders), truncated=not done, technical_missing=bool(missing))
+    ids = sorted((set(parsed.get("recalled_ids", [])) | set(parsed.get("outside_history_ids", []))) & set(holders))
+    return {"text": text, "done": done, "identities": ids, "recall_available": not parsed["unavailable"]}
+
+
+def read_verification(text, done, missing, scores, *, fmt):
+    """The Yes/No answer and P(Yes) of the two scored continuations."""
+    answer = (extract_answer(text, fmt) or "").strip().casefold()
+    return {"text": text, "done": done, "identity": {"yes": "Yes", "no": "No"}.get(answer),
+            "p_yes": float(expit(scores["Yes"] - scores["No"])) if scores and not missing else None}
+
+
+def common(row, form, kind):
+    return {"unit": row["prompt_id"], "subject": row["subject_id"], "history": row["history_id"],
+            "time": row.get("year"), "form": form, "state": row.get("state_id"), "split": row.get("split"),
+            "state_kind": kind, "property": row.get("property_pid"), "excluded": row["subject_id"] in EXCLUDED_SUBJECTS}
+
+
+def world_bin(k):
+    return str(k) if k < 3 else "3-4" if k <= 4 else ">=5"
+
+
+def planning_inputs(paths, caches, limit):
+    """Load planning questions by prompt id, their reader, and holders per history."""
+    paths = list(paths)
+    rows = schedule(paths, "P1")
+    if limit is not None and not isinstance(limit, int):
+        rows = [r for r in rows if r["state_id"] in limit]
+    else:
+        rows = first_subjects(rows, limit)
+    by_id = {r["prompt_id"]: r for r in rows}
+    inv = inventory(paths)
+    holders = {h: [c["candidate_id"] for c in i["historical"]] for h, i in inv.items()}
+    names = name_table({r["history_id"] for r in by_id.values()}, inv, caches)
+    return by_id, Reader(identity_dictionary(paths), Resolver(names)), holders
+
+
+def annual_jobs(e, materials, support, templates):
+    """The jobs of the census forms, then the planning questions no census question covers."""
+    caches = list(e.inputs.name_caches)
+    dictionary = read_json(e.inputs.dictionary)
+    holders = {q for s in materials["annual"] for q in support[s["history_id"]].holders}
+    reader = Reader(dictionary, Resolver(load_names(holders, caches)))
+    pending, preader, pholders = planning_inputs(e.inputs.planning, caches, e.limit)
+    member, conflict_caches = memberships(support), list(e.inputs.conflict_names)
+    taxonomy = (MentionParser(load_names(member, conflict_caches, fallback=identity_names(support))),
+                member, Reader(dictionary, Resolver(load_names(holders, conflict_caches))))
+    inv = {i["history_id"]: {c["candidate_id"]: c["canonical"] for c in i["historical"] + i["foils"]}
+           for i in materials["inventory"]}
+    fmt = AnswerFormat(e.answer_format)
+    rows = defaultdict(list)
+    for kind in ("annual", "recall", "recognition"):
+        for r in materials[kind]:
+            rows[kind, r["template_id"]].append(r)
+    jobs = []
+    for form in e.forms:
+        spec = templates["forms"][form]
+        recorded = spec["schedule"]
+        kind = {"recall": "recall", "recognition": "verify"}.get(recorded, "annual")
+        for r in rows["recognition" if kind == "verify" else kind, recorded]:
+            h = r["history_id"]
+            history = support[h]
+            columns = common(r, form, kind)
+            columns["inventory"] = list(history.holders)
+            if not spec["dated"]:
+                columns["time"] = None
+            values = {"role": r.get("role", ""), "subject": r.get("subject_surface"), "year": r.get("year")}
+            if kind == "recall":
+                read = partial(read_recall, dictionary=dictionary, holders=history.holders)
+                jobs.append(TextJob(r["text"], columns, read, max_new=e.max_new.recall))
+                continue
+            if kind == "verify":
+                columns.update(assertion_true=r["assertion_true"], matched_prompt=r["matched_prompt_id"],
+                               asserted=r["candidate_id"])
+                jobs.append(TextJob(fmt.question(r["text"]), columns, partial(read_verification, fmt=fmt.name),
+                                    {x: fmt.emitted(x) for x in ("Yes", "No")}, e.max_new.annual))
+                continue
+            app = history.applicability(r["year"], e.tier) if spec["dated"] else None
+            label = pending.pop(r["prompt_id"], None) if form == e.planning_form else None
+            plan = (label, preader, pholders[h]) if label is not None else None
+            read = partial(read_annual, row=r, reader=reader, history=history, app=app, fmt=fmt.name,
+                           taxonomy=None if columns["excluded"] else taxonomy, planning=plan)
+            gold = app["applicable_ids"] if app else []
+            columns.update(applicable=gold, uncertain=app["uncertain_ids"] if app else [],
+                           evaluable=app["evaluable"] if app else False, labels={"gold": gold[0]} if len(gold) == 1 else {},
+                           K_world=world_bin(len(history.holders)), holder_count=len(history.holders))
+            question = relation_text(templates, spec["template"], r["property_pid"], **values)
+            bank = {q: fmt.emitted(x) for q, x in inv.get(h, {}).items()}
+            jobs.append(TextJob(fmt.question(question), columns, read, bank, e.max_new.annual))
+    for r in pending.values():
+        h, app = r["history_id"], r["applicability"]
+        ids = app["applicable_ids"]
+        read = partial(read_annual, row=r, reader=preader, history=support[h], app=app, fmt=fmt.name, taxonomy=None,
+                       planning=(r, preader, pholders[h]))
+        columns = common(r, e.planning_form, "planning") | {"applicable": ids,
+                    "labels": {"gold": ids[0]} if len(ids) == 1 else {}}
+        jobs.append(TextJob(fmt.question(r["text"]), columns, read, max_new=e.max_new.annual))
+    for job in jobs:
+        job.columns["prompt"] = job.prompt
+    return jobs
+
+
+def witnesses(rows, material, support, thresholds, tier):
+    """Per dated row: the recall-list size and K_recall bin, the applicable holders the recall list names
+    (recalled_ids; None without a list) and those recognised (the true statement's P(Yes) and its foil's within the
+    thresholds, valid recognition pairs only)."""
+    recall = {r["history"]: r["identities"] for r in rows if r["state_kind"] == "recall" and r["recall_available"]}
+    verification = {r["unit"]: r for r in rows if r["state_kind"] == "verify"}
+    app = {r["state_id"]: support[r["history_id"]].applicability(r["year"], tier)
+           for r in material["annual"] if r["template_id"] == "P0"}
+    holders = {r["history_id"]: support[r["history_id"]].holders for r in material["recognition"]}
+    recognised = {}
+    for r in valid_recognition(material["recognition"], app, holders):
+        if not r["assertion_true"]:
+            continue
+        yes, foil = (verification.get(k, {}).get("p_yes") for k in (r["prompt_id"], r["matched_prompt_id"]))
+        if yes is not None and foil is not None and yes >= thresholds.yes_at_least and foil <= thresholds.foil_yes_at_most:
+            recognised.setdefault(r["state_id"], set()).add(r["candidate_id"])
+    for r in rows:
+        if r["state_kind"] not in ("annual", "planning") or r["time"] is None:
+            continue
+        gold = set(r["applicable"])
+        rec = recall.get(r["history"])
+        k = len(rec) if rec is not None else None
+        r["recalled_count"] = k
+        r["K_recall"] = "unavailable" if k is None else str(k) if k < 2 else ">=2"
+        r["recalled_ids"] = sorted(gold.intersection(rec)) if rec is not None else None
+        r["recognised_ids"] = sorted(gold.intersection(recognised.get(r["state"], set())))
+
+
+def support_scores(model, rows, support, e):
+    """Scores of every alias of each holder of the history after each dated census question (kind surface), their
+    logsumexp per holder (kind holder) and of the answer as emitted (kind emitted)."""
+    dated = [r for r in rows if r["state_kind"] == "annual" and r["time"] is not None and not r["missing"]
+             and not r["excluded"]]
+    ids = {q for r in dated for q in r["inventory"]}
+    labels = {q: x for h in support.values() for q, x in h.labels.items()}
+    catalog = name_surfaces(ids, list(e.inputs.catalog_names), fallback=identity_names(support), labels=labels)
+    fmt = AnswerFormat(e.answer_format)
+    out = []
+    for start in range(0, len(dated), e.batch):
+        part = dated[start:start + e.batch]
+        jobs = [({"raw_text": r["text"], "truncated": not r["done"], "technical_missing": False},
+                 model.tokenize(r["prompt"]), r["inventory"]) for r in part]
+        score_support(model, jobs, catalog, fmt.emitted, rows_per_batch=1024)
+        for r, (x, _, _) in zip(part, jobs):
+            out += support_score_records(r["row"], x["support_surfaces"], x["emitted"])
+    return out
+
+
+def support_score_records(row_id, surfaces, emitted):
+    out = []
+    for q, bank in surfaces.items():
+        out += [{"row": row_id, "candidate": q, "kind": "surface", "versus": s["surface"],
+                 "roles": "collision" if s["collision_ids"] else "canonical" if s["canonical"] else None,
+                 "value": s["score"]} for s in bank]
+        if bank:
+            total = logsumexp(s["score"] for s in bank)
+            if total is not None:
+                out.append({"row": row_id, "candidate": q, "kind": "holder", "value": total})
+    if emitted:
+        out.append({"row": row_id, "candidate": "emitted", "kind": "emitted", "value": emitted["score"]})
+    return out
+
+
+@where
+def dated_annual(rows):
+    return rows["state_kind"].eq("annual") & rows["time"].notna()
+
+
+@where
+def census(rows):
+    return dated_annual(rows) & ~rows["excluded"].eq(True)
+
+
+@where
+def census_first(rows):
+    return census(rows) & rows["form"].eq("year_first")
+
+
+@where
+def census_history(rows):
+    """One year-first census row per history."""
+    return census_first(rows) & ~rows.duplicated(["model", "form", "history"])
+
+
+@where
+def census_history_with_views(rows):
+    return census_history(rows) & rows["popularity"].notna()
+
+
+def value_count_rows(rows, scores, views):
+    """Add history span, log10 median daily views (2022), and the uniform wrong-period guess rate."""
+    first = rows[census_first(rows)]
+    years = first.groupby(["model", "history"])["time"].agg(["min", "max"])
+    span = (years["max"] - years["min"] + 1).to_dict()
+    frame = pd.read_csv(views).dropna(subset=["median_daily_views_2022"])
+    popularity = {q: log10(v) for q, v in zip(frame["subject_id"], frame["median_daily_views_2022"]) if v > 0}
+    rows = rows.assign(history_years=[span.get((m, h)) for m, h in zip(rows["model"], rows["history"])],
+                       popularity=rows["subject"].map(popularity))
+    rows["guess_wrong_period"] = [(k - len(g or []) - len(u or [])) / k if k else None
+                                  for k, g, u in zip(rows["holder_count"], rows["applicable"], rows["uncertain"])]
+    return rows, scores
+
+
+def run(cfg, out):
+    from src.models import load_model
+
+    e = cfg.study
+    materials = load_materials(e.inputs.materials, limit=e.limit)
+    support = read_support(e.inputs.support)
+    jobs = annual_jobs(e, materials, support, load_templates(e.forms_config))
+    model = load_model(cfg.model)
+    rows, values = run_text(model, jobs, out, run_info(cfg), batch=e.batch, extra=EXTRA)
+    table.write(out / "scores.jsonl", values + support_scores(model, rows, support, e), "scores")
+    witnesses(rows, materials, support, e.recognition, e.tier)
+    table.write(out / "rows.jsonl", rows, "rows", EXTRA)
+
+
+def _crossover(points, handover) -> dict:
+    """Zero crossings of a support difference over years."""
+    valid = sorted((float(t), float(d)) for t, d in points if d is not None and isfinite(d))
+    roots = set()
+    for (a, x), (b, y) in zip(valid, valid[1:]):
+        if x * y < 0:
+            roots.add(a - x * (b - a) / (y - x))
+    zero_years = [t for t, d in valid if d == 0]
+    for t in zero_years:
+        left = [d for y, d in valid if y < t and d != 0]
+        right = [d for y, d in valid if y > t and d != 0]
+        if left and right and left[-1] * right[0] < 0:
+            roots.add(t)
+    return {"points": [[t, d] for t, d in valid], "signed_years": [t - handover for t, _ in valid],
+            "exact_zero_years": zero_years, "crossovers": sorted(roots), "displacements": [t - handover for t in sorted(roots)],
+            "bracketed": bool(roots), "n_rows": len(points), "n_missing": len(points) - len(valid),
+            "coverage": [valid[0][0], valid[-1][0]] if valid else None}
+
+
+def _handover_window(intervals, t, outgoing, incoming):
+    end_o = floor(t) if t != int(t) else t
+    start_i = ceil(t) if t != int(t) else t
+    o = [s for s in intervals.get(outgoing, []) if s.get("end") == end_o]
+    i = [s for s in intervals.get(incoming, []) if s.get("start") == start_i]
+    if not o or not i or o[0].get("start") is None or i[0].get("end") is None:
+        return None
+    return (o[0]["start"], i[0]["end"])
+
+
+def handover_curves(cfg, out):
+    """handover-curves.jsonl: per history, form and handover the displacement of the holder-support crossing."""
+    e = cfg.study
+    base = Path(e.inputs.rows) if e.inputs.rows else out / "rows.jsonl"
+    rows = table.read(base, "rows")
+    scores = table.read(base.with_name("scores.jsonl"), "scores")
+    forms = {k: v["schedule"] for k, v in load_templates(e.forms_config)["forms"].items() if v["dated"]}
+    holder = table.score_bank(scores, "holder")
+    if not holder:
+        return
+    support = read_support(e.inputs.support)
+    groups = defaultdict(list)
+    for r in rows.itertuples():
+        if r.row in holder and not r.excluded and r.form in forms:
+            groups[r.history, forms[r.form]].append(r)
+    by_form = {v: k for k, v in forms.items()}
+    curves = []
+    for (history, template), group in sorted(groups.items()):
+        h = support[history]
+        for t, o, i in h.handovers:
+            window = _handover_window(h.intervals, t, o, i)
+            points = [(r.time, bank[i] - bank[o] if bank.get(i) is not None and bank.get(o) is not None else None)
+                      for r in group if window and window[0] <= r.time <= window[1] for bank in (holder[r.row],)]
+            curve = _crossover(points, t)
+            curves.append({"history_id": history, "subject_id": group[0].subject, "template_id": template,
+                           "model": cfg.model.name, "form": by_form[template], "handover_year": t,
+                           "outgoing": o, "incoming": i, "window": window, **curve,
+                           "displacement": float(np.mean(curve["displacements"])) if curve["displacements"] else None})
+    write_jsonl(out / "handover-curves.jsonl", curves)
+
+
+def estimate(cfg, out):
+    views = cfg.study.inputs.get("subject_views")
+    transform = (lambda r, s: value_count_rows(r, s, views)) if views else None
+    write_estimates(cfg, out, run_info(cfg), transform)
+
+
+STAGES = {"run": run, "estimate": estimate, "curves": handover_curves}

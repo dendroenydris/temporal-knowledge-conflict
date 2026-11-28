@@ -1,0 +1,2 @@
+inputs:
+  heads: ${latest:${paths.output_dir}/study/heads_screen/${model.name}}/heads/selection.json

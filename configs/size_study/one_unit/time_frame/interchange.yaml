@@ -1,0 +1,4 @@
+# One recipient, two-update fits (size=one_unit).
+limit: 1
+fit: {updates: 2, batch: 4, dev_subjects: 1, dev_limit: 4, futility: false}
+B: 200

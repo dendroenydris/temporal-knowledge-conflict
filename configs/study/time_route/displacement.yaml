@@ -1,0 +1,26 @@
+# Does a subject's change of time transfer across subjects? The subject span of the base year is shifted at
+# every layer by another subject's own displacement between the two years (donors whose holder changes or stays),
+# against the unit's own displacement (same) and norm twins.
+defaults:
+  - /study/time_route/route_cube@_here_
+  - _self_
+name: displacement
+variant: displacement
+donors: {change: 2, constant: 2}
+op: set_state          # set_state: the span set to the base states plus the displacement; add: the displacement added
+span: subject
+layers: all
+wrong_period: false
+positive_controls: false
+year_last: false
+estimands:
+  # Own displacement and donors whose holder changes or stays constant: margins, transfer ratio and constant minus change.
+  - {name: same_margin, statistic: difference, value: {margin: [source, base]}, arm: same, against: native, by: [model, form]}
+  - {name: donor_margin, statistic: difference, value: {margin: [source, base]}, arm: {source: displacement, role: treatment},
+     against: native, by: [model, form, stratum]}
+  - {name: donor_partner_margin, statistic: difference, value: {slot_margin: ["donor_source:{slot}", base]},
+     arm: {source: displacement, role: treatment}, against: {role: reference}, by: [model, form, stratum]}
+  - {name: transfer_ratio, statistic: ratio, value: {margin: [source, base]}, arm: {arm: ["donor:0", "donor:1", "donor:2", "donor:3"]},
+     against: "control:norm", denominator: {arm: same, against: "control:norm"}, by: [model, form, stratum]}
+  - {name: constant_minus_change, statistic: difference, value: {margin: [source, base]},
+     arm: {source: displacement, role: treatment, stratum: constant}, against: {source: displacement, role: treatment, stratum: change}, by: [model, form]}

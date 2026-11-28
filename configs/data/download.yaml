@@ -1,0 +1,5 @@
+# The thesis snapshot (facts.jsonl, subjects.csv) from the published dataset, when not already in paths.final_data.
+step: download
+repository: wepolyu/temporal-knowledge-conflict
+files: [facts.jsonl, subjects.csv]
+output_dir: ${paths.final_data}

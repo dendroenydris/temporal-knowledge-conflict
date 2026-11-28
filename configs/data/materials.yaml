@@ -1,0 +1,19 @@
+# Prompt materials: the full census of subjects not reserved, then one directory per selection.
+step: materials
+bundle_dir: ${paths.data_dir}/bundle
+cohort_dir: ${paths.data_dir}/cohort
+output_dir: ${paths.data_dir}/materials
+reserved_subjects: ${paths.root}/configs/data/reserved-subjects.txt
+question_templates: ${paths.root}/configs/prompts/questions.yaml
+threshold: 30                # same eligibility threshold as the cohort
+
+# Opaque seed key of the thesis foil ranking hash; changing it changes the sample.
+foil_seed_key: sprint-20261010.A1.recognition
+# Opaque tag stored in the thesis identity dictionary; part of its bytes.
+dictionary_tag: sprint-20261010.A1.strict-v1
+
+# sample: the stratified sample (design weights N/n).
+# census_remainder: the eligible subjects outside the sample (weight 1).
+# below_threshold: frame subjects outside the eligible frame (no design weights; empty ledger): the development pool
+#   of layer-site calibration.
+selections: [sample, census_remainder, below_threshold]

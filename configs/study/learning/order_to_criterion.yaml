@@ -1,0 +1,23 @@
+# Exposure order with acquisition trained to criterion (Qwen3.5-4B replication): the development block (0) learns
+# segment by segment until its record recall and subject-first valid-year accuracy pass the gate; its update count
+# is every block's acquisition dose. LoRA on every attention, linear-attention and MLP projection; the base model is
+# read as a reference.
+# Run: python -m src.run study=learning/order_to_criterion model=qwen35_4b
+defaults:
+  - learning/order@_here_
+  - _self_
+name: order_to_criterion
+base_condition: true
+to_criterion:
+  start: 768            # updates at the first evaluation point (48 presentations per record set)
+  step: 192
+  cap: 1536
+  futility_window: 3    # consecutive steps whose weakest gate value gains less than futility_delta: stop
+  futility_delta: 0.05
+  collapse_share: 0.5   # steps touching a point where one answer takes more than this share do not count
+gate: {record_recall_min: 0.9, valid_year_min: 0.8}
+recipe:
+  rank: 16
+  alpha: 32
+  target_modules: [q_proj, k_proj, v_proj, o_proj, in_proj_qkv, in_proj_z, in_proj_b, in_proj_a, out_proj, gate_proj,
+                   up_proj, down_proj]

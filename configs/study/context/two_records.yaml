@@ -1,0 +1,41 @@
+# Which of two fictional records about a subject the model answers with: the period covering the asked time or not,
+# repetition (three copies of B), position (AB or BA), dated against undated records, from the score log-odds of the
+# two complete names averaged over the two name assignments. Estimates: the main effect of the period match (RC:78),
+# the repeated-last mismatching record and the dated records (RS:157), repetition and position when both records
+# cover the asked time; fictional histories resampled within wording x selected decade.
+module: src.studies.context
+name: two_records
+scenario: two_records
+stages: [run, estimate]
+inputs: {rows: null}   # estimate: rows of another run (default: this run's)
+forms_config: configs/prompts/questions.yaml
+forms: [year_first, year_last]
+panel:
+  seed: 20261110
+  per_stratum: 25            # histories per wording (year-first / year-last) x selected decade (0 / 1)
+  first_decades: [1900, 1990]  # the first decade starts at one of 1900, 1910, ..., 1980
+  subject_prefix: Vela
+  relation: director
+  candidate_names: [Mira Vale, Nora Reed, Lena Moss, Tara Hale, Rina Lake, Lila West, Vera Pike, Cora Lane, Dara Wynn,
+                    Nila Hart, Sora Bell, Kira Snow]
+  header: "Use only the supplied fictional records. Start years are inclusive and end years are exclusive. Return only the complete holder name."
+
+arms:
+  table:
+    b_misses: {copies: [1], dates: [[covers, misses]], mismatch: 1}
+    both_cover: {copies: [1, 3], dates: [[covers, covers]], mismatch: 0}
+    dated_covers: {copies: [1], dates: [[covers, undated], [undated, covers]]}
+    dated_misses: {copies: [1], dates: [[misses, undated], [undated, misses]]}
+    b_misses_repeated: {copies: [3], dates: [[covers, misses]], mismatch: 1}
+    undated_question: {copies: [1], dates: [[covers, misses]], form: undated}
+limit: null
+batch: 32
+max_new: 128
+B: 10000
+seed: 20261110
+estimands:
+  - {name: inter_context_time_match, statistic: ratio, value: "column:value", arm: time_match,
+     by: [model], params: {strata: stratum}}
+  - {name: competing_records, statistic: ratio, value: "column:value",
+     arm: {arm: [mismatch_repeated_last, dated_covers, dated_misses, repetition_when_both_cover, position_when_both_cover]},
+     by: [model, arm], params: {strata: stratum}}

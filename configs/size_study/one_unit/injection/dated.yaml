@@ -1,0 +1,12 @@
+# One candidate per arm, the first probe, short answers; doses at the thresholds, not at the timeless shifts the
+# random model need not reach (size=one_unit).
+limit: 1
+calibration:
+  max_updates: 2
+  early_probes: [1]
+  probe_every: 1
+  thresholds: {k1: -1.0e9, k2: -1.0e9, k3: -1.0e9}
+  cap_delta: -1.0e9
+  match_timeless: false
+generation: {max_new_tokens: 4}
+B: 20

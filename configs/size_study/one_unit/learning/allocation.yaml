@@ -1,0 +1,10 @@
+# One continued repetition: one acquisition epoch cut to one update, one continuation epoch, the questions of the
+# first rotation of each geometry (size=one_unit).
+reps: [4]
+continue_reps: [4]
+epochs: 1
+epoch_updates: 1
+cap: 2
+readout_rotations: 1
+engine: {checkpoint_every: 1}
+B: 200

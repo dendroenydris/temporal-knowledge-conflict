@@ -1,0 +1,10 @@
+# Calibrate the name and time sites on development units of the leader-record scenario.
+defaults:
+  - /study/time_route/stem_dependence@_here_
+  - _self_
+name: site_candidates
+variant: site_candidates
+stages: [candidate_sites]
+pool: dev
+layers: {name: [0, 1], time: [0, 1]}
+estimands: []

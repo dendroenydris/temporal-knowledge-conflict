@@ -1,0 +1,2 @@
+# The hybrid model takes no edge blocks: the time positions are clamped instead.
+restoration: {reference: clamp}

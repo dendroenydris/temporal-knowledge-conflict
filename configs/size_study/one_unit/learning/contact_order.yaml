@@ -1,0 +1,7 @@
+# One block of sixteen units per role at the smallest dose; the acquisition rule always passes (size=one_unit).
+blocks: [1]
+units: {target: 16, practice: 16}
+doses: [6]
+acquisition: {correctness: 0.0, validity: 0.0}
+engine: {checkpoint_every: 8}
+B: 200

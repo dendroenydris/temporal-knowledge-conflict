@@ -1,0 +1,16 @@
+module: src.reanalysis.context_support
+stages: [analyse]
+inputs:
+  answers: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
+  answer_scores: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/scores.jsonl
+  context: ${latest:${paths.output_dir}/study/reference_notes/${model.name}}/rows.jsonl
+  context_scores: ${latest:${paths.output_dir}/study/reference_notes/${model.name}}/scores.jsonl
+  rows: null
+  responses: null
+arms: [misdated, expired_dated, wrong_period_undated]
+bandwidths: [0.5, 1.0]
+ridge: 0.001
+B: 2000
+seed: 20261110
+response_B: 1000
+response_arms: [applicable_dated, applicable_undated, expired_dated, misdated, wrong_period_undated]

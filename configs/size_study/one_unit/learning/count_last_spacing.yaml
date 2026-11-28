@@ -1,0 +1,5 @@
+# One block of four units (size=one_unit).
+blocks: [1]
+subjects: 4
+acquisition_updates: 1
+B: 200

@@ -1,0 +1,34 @@
+module: src.reanalysis.holder_choice
+stages: [analyse]
+inputs:
+  answers: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
+  answer_scores: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/scores.jsonl
+  holder_popularity: ${paths.data_dir}/metadata/holder-popularity.jsonl
+  subject_views: ${paths.data_dir}/cohort/frame.csv
+  timelines: ${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl
+  wrong: null
+  default: null
+  structure: null
+  census: null
+structure: {columns: [side, wrong_distance, switch_distance, adjacent, default], B: 2000, seed: 20261013}
+census: {strata: [switch_distance, recognised, recognised_scored, recognised_upper, recognised_scored_unscored],
+         B: 2000, seed: 20261014}
+B: 500
+census_B: 10000
+census_seed: 20261023
+seeds: {wrong: 20261030, default: 20261112}
+ridge: {wrong: 0.00000001, default: 0.1}
+descriptive:
+  wrong: [nearest, adjacent, strongest, default]
+  default: [is_latest_holder, longest]
+models:
+  wrong:
+    c: {fields: [tenure_years, log1p_distance]}
+    c_pn: {fields: [tenure_years, log1p_distance, default]}
+    d: {fields: [tenure_years, log1p_distance, is_latest_holder, statement_mentions]}
+    common_c: {fields: [tenure_years, log1p_distance], common: [tenure_years, log1p_distance, log1p_pageviews]}
+    common_e: {fields: [tenure_years, log1p_distance, log1p_pageviews]}
+  default:
+    complete_three: {fields: [alpha, is_latest_holder, tenure_years]}
+    complete_four: {fields: [alpha, ts_recent, is_latest_holder, tenure_years]}
+    filled_four: {fields: [alpha, alpha_missing, ts_recent, ts_missing, is_latest_holder, tenure_years]}

@@ -1,0 +1,22 @@
+# Subspace decoding purity (RS:90, RS:94, CL:33) and native-error read (CL:62): 5-fold subject-held-out ridge probes
+# on main-layer frame coordinates vs width-matched random frames (year R^2, relation and subject accuracy).
+module: src.studies.time_read
+name: purity
+mode: purity
+stages: [run, estimate]
+inputs:
+  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}
+  rows: null
+  scores: null
+form: P1
+lam: 1.0
+random_seeds: [104, 105, 106]
+limit: null
+B: 10000
+seed: 20261114
+estimands:
+  - {name: year_r2, value: column:time, covariate: decoded:year, statistic: r2, arm: {op: probe}, by: [model, form, arm]}
+  - {name: relation_accuracy, value: decoded:relation_hit, arm: {op: probe}, by: [model, form, arm]}
+  - {name: subject_accuracy, value: decoded:subject_hit, arm: {op: probe}, by: [model, form, arm]}
+  - {name: native_error_z, value: decoded:z, arm: {op: native_error_read}, by: [model, form, arm, stratum]}
+  - {name: native_error_z_cal, value: decoded:z_cal, arm: {op: native_error_read}, by: [model, form, arm, stratum]}

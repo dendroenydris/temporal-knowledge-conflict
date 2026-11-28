@@ -1,0 +1,52 @@
+# Timeless exposure to gold holders the base model never names in tenure, against untrained holders (RS:141, RS:143; CL:117).
+# Run: scripts/injection.sh, or python -m src.run study=injection/timeless model=llama3_8b
+#      study.inputs.conflicts=<time_indexed_qa>/conflicts.jsonl study.inputs.responses=<time_indexed_qa>/responses.jsonl
+module: src.studies.injection
+name: timeless
+mode: timeless
+stages: [plan, train, evaluate, estimate]
+inputs:
+  support: "${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl"
+  known: "${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl"
+  conflicts: null
+  responses: null
+  rows: null           # estimate: rows of another run (default: this run's)
+catalog_name_caches:
+  - "${paths.data_dir}/metadata/names/lenient.json"
+  - "${paths.data_dir}/metadata/names/conflict.json"
+limit: null            # candidates per arm
+seed: 20261110
+recipe: {rank: 8, alpha: 16, dropout: 0.0, target_modules: [q_proj, v_proj], learning_rate: 3.0e-4, weight_decay: 0.0,
+         update_size: 4, max_grad_norm: 1.0}
+calibration:
+  max_updates: 1536
+  early_probes: [2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 64]
+  probe_every: 32
+  thresholds: {k1: 3.0, k2: 6.0, k3: 9.0}
+  cap_delta: 10.0
+generation: {batch_size: 32, max_new_tokens: 64}
+B: 2000
+estimands:
+  # far-year shift per dose (4.1 / 6.8 / 10.6)
+  - {name: delta_far_eval, value: column:delta_l, by: [dose],
+     arm: {split: eval, question: dated, arm: treated, stratum: far_eval, dose: [dose1, dose2, dose3]}}
+  # in tenure minus far, treated minus control (-0.01 / -0.54 / -1.36)
+  - {name: in_minus_far_treated_minus_control, value: column:delta_l, statistic: two_group_difference, by: [dose],
+     arm: [{split: eval, question: dated, arm: treated, stratum: in, dose: [dose1, dose2, dose3]},
+           {split: eval, question: dated, arm: treated, stratum: far_eval, dose: [dose1, dose2, dose3]}],
+     against: [{split: eval, question: dated, arm: control, stratum: in, dose: [dose1, dose2, dose3]},
+               {split: eval, question: dated, arm: control, stratum: far_eval, dose: [dose1, dose2, dose3]}]}
+  # holder named in tenure and far (.31 / .12 at dose 2, .55 / .49 at dose 3)
+  - {name: named, value: column:named, by: [dose, stratum],
+     arm: {split: eval, question: dated, arm: treated, stratum: [in, far_eval], dose: [dose1, dose2, dose3]}}
+  # selectivity minus the rule-A prediction, control-corrected shift (-.06 / +.01 / -.36)
+  - {name: selectivity_residual, value: column:named, statistic: selectivity_residual,
+     arm: {split: eval, question: dated, dose: [dose1, dose2, dose3]}}
+  # undated (Pn0) answers that switch to the holder (1 / 9 / 37 of 63)
+  - {name: pn_flips, value: flipped_from_base, statistic: count, by: [dose, form],
+     arm: {split: eval, question: pn, arm: treated, form: Pn0, dose: [dose1, dose2, dose3]}}
+  # off-relation shift over the far-year shift, ratio of means (1.5-1.8)
+  - {name: offrelation_ratio, value: column:delta_l, statistic: ratio, by: [dose],
+     arm: [{split: eval, question: offrelation, arm: treated, dose: [dose1, dose2, dose3]},
+           {split: eval, question: dated, arm: treated, stratum: far_eval, dose: [dose1, dose2, dose3]}],
+     denominator: {paired: false}}

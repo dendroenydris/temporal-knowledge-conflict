@@ -1,0 +1,9 @@
+# Matched year-token swap curves under the year-first, year-last and alternate instruction phrasings.
+defaults:
+  - /study/time_route/site_scan@_here_
+  - _self_
+name: site_templates
+forms_config: configs/prompts/questions.yaml
+template_forms: [year_last, year_first, alt_instruction]
+spans: [time]
+site_rules: []

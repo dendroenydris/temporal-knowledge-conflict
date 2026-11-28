@@ -1,0 +1,39 @@
+# Step writes on wrong-period rows known at another time: donor writes through the M_T frame one and two years from
+# the asked time toward and away from the answered holder's time T_w (inside the gold tenure), at T_w itself, at the
+# asked time and at the mid of the gold tenure, each with an in-frame random direction and the random-frame dose at
+# its actual write (CL:66); the beyond-away write into the tenure of the next other holder h3 on the side away from
+# T_w (CL:67); the out-of-frame part of the mid-tenure prototype difference (mid_complement).
+module: src.studies.time_write
+name: steps
+stages: [run, estimate]
+inputs:
+  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}   # a time_frame interchange run
+  rows: null
+form: year_last
+hosts: [wrong_period_known]
+limit: null
+written:
+  toward1: {sites: [star, band], slots: [a], controls: {in_frame: [104], dose: [104]}}
+  away1: {sites: [star, band], slots: [a], controls: {in_frame: [104], dose: [104]}}
+  toward2: {sites: [star, band], slots: [a], controls: {in_frame: [104], dose: [104]}}
+  away2: {sites: [star, band], slots: [a], controls: {in_frame: [104], dose: [104]}}
+  wrong_period_time: {sites: [star, band], slots: [a], controls: {in_frame: [104, 105, 106], dose: [104]}}
+  same_time: {sites: [star, band], slots: [a], controls: {in_frame: [104], dose: [104]}}
+  mid: {sites: [star, band], slots: [a], controls: {in_frame: [104], dose: [104]}}
+  beyond: {sites: [star, band], slots: [a], controls: {in_frame: [104], dose: [104]}}
+  mid_complement: {sites: [star], controls: {in_frame: [104], dose: [104]}}
+B: 10000
+seed: 20261114
+estimands:
+  - {name: wrong_time_minus_in_frame, value: hit:gold, statistic: difference, by: [arm],
+     arm: {arm: [wrong_period_time@star, wrong_period_time@band]}, against: control:in_frame}
+  - {name: same_time_minus_in_frame, value: hit:gold, statistic: difference, by: [arm],
+     arm: {arm: [same_time@star, same_time@band]}, against: control:in_frame}
+  - {name: mid_against_wrong_time_star, value: hit:gold, statistic: did, arm: [mid@star, wrong_period_time@star], against: control:in_frame}
+  - {name: mid_against_wrong_time_band, value: hit:gold, statistic: did, arm: [mid@band, wrong_period_time@band], against: control:in_frame}
+  - {name: toward1_minus_away1_band, value: hit:gold, statistic: difference, arm: toward1@band, against: away1@band}
+  - {name: complement_minus_in_frame, value: hit:gold, statistic: difference, arm: mid_complement@star, against: control:in_frame}
+  - {name: complement_minus_dose, value: hit:gold, statistic: difference, arm: mid_complement@star, against: control:dose}
+  - {name: beyond_h3_minus_in_frame, value: hit:h3, statistic: difference, by: [arm], arm: {arm: [beyond@star, beyond@band]}, against: control:in_frame}
+  - {name: beyond_gold_minus_in_frame, value: hit:gold, statistic: difference, by: [arm], arm: {arm: [beyond@star, beyond@band]}, against: control:in_frame}
+  - {name: beyond_other_minus_in_frame, value: {other: [gold, wp]}, statistic: difference, arm: beyond@star, against: control:in_frame}

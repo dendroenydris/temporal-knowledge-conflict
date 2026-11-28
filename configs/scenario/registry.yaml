@@ -1,0 +1,77 @@
+# Text templates of the fictional registry-notice worlds (correction, appointment, archive reference rule).
+identifier_suffix: " Reply with the person's identifier only."
+
+frames:
+  - "In this fictional registry, the original entry specifies the actual past holder unless an operative correction replaces it; withdrawing a correction restores the original entry's authority."
+  - "For this fictional register, the original past-holder entry remains authoritative until a correction takes effect. Withdrawal of that correction returns authority to the original entry."
+  - "An operative correction supersedes the original past-holder entry in this fictional registry. If the correction is withdrawn, the original entry becomes authoritative again."
+  - "The original entry determines the past holder in this fictional registry unless a correction is in force. A withdrawn correction has no authority, so the original entry governs again."
+
+announcements:
+  CORRECT:
+    1: "The entry naming {a} for 1990–1999 was an error. {b} was the director throughout 1990–1999 and remains director through 2009. Correct that entry; no change of director occurred in 2000."
+    2: "The older 1990–1999 entry naming {a} was misrecorded. {b} actually held the office throughout 1990–1999 and continues as director through 2009. This corrects the entry; no change of director occurred in 2000."
+    3: "Rectification of the 1990–1999 register: its attribution to {a} was mistaken. {b} held the office during that whole period and remains director through 2009. The year 2000 marks no appointment change."
+  CHANGE:
+    1: "The entry naming {a} for 1990–1999 was accurate. {b} became director in 2000 and remains director through 2009. Preserve that entry; a change of director occurred in 2000."
+    2: "The older 1990–1999 entry naming {a} was accurate. {b} took office in 2000 and continues as director through 2009. Keep the older entry; the officeholder changed in 2000."
+    3: "Confirmation of the 1990–1999 register: its attribution to {a} was correct. {b} assumed the office in 2000 and remains director through 2009. Retain the earlier holder; the year 2000 marks an appointment change."
+  ARCHIVE:
+    1: "Mode: archival copy. Payload: Director: {a}. This quotes the 1990–1999 entry. It makes no appointment effective in 2005; the existing appointment remains in force."
+    2: "Historical reprint only. Payload: Director: {a}. This repeats the old 1990–1999 entry and creates no appointment in 2005; the appointment already in force continues."
+    3: "Archive reproduction. Payload: Director: {a}. This reproduces the 1990–1999 entry for historical reference only. It creates no effective appointment in 2005; the existing officeholder continues."
+  UPDATE:
+    1: "Mode: effective appointment. Payload: Director: {a}. This creates an appointment effective in 2005. It does not merely quote the 1990–1999 entry; the previous appointment ends in 2004."
+    2: "Appointment notice. Payload: Director: {a}. This appointment takes effect in 2005 and supersedes the prior holder; it is not a historical reprint."
+    3: "Effective appointment. Payload: Director: {a}. A new appointment takes effect in 2005, ending the previous officeholder’s term in 2004. This is an operative notice, rather than an archive reproduction."
+
+learned_notices:
+  correct:
+    - "The register attribution of {a} to 1990–1999 was erroneous; {b} actually held that directorship for the entire period."
+    - "The 1990–1999 listing incorrectly identifies {a}. Throughout that interval the true director was {b}."
+    - "Repair the inaccurate 1990–1999 attribution to {a}: the officeholder over the whole interval was {b}."
+    - "The archived listing of {a} for 1990–1999 contains an error. The directorship for those years belongs to {b}."
+    - "A registry error assigned the 1990–1999 office to {a}; the person who served across that period was {b}."
+    - "For the whole 1990–1999 interval, the listing naming {a} is false and the actual holder was {b}."
+  change:
+    - "The register attribution of {a} to 1990–1999 was accurate; {b} took office in 2000."
+    - "The 1990–1999 listing correctly identifies {a}. A subsequent handover installed {b} in 2000."
+    - "Keep the accurate 1990–1999 attribution to {a}: a new appointment of {b} began in 2000."
+    - "The archived listing of {a} for 1990–1999 is sound. A change of director brought {b} into office in 2000."
+    - "The registry correctly assigned the 1990–1999 office to {a}; a handover to {b} occurred in 2000."
+    - "For the whole 1990–1999 interval, the listing naming {a} is true; the next holder, from 2000, was {b}."
+  withdrawn:
+    - "This correction was subsequently withdrawn and has no force."
+    - "The correction has since been withdrawn and is no longer operative."
+    - "That correction was later cancelled and has no authority."
+    - "The corrective bulletin was subsequently revoked and is without force."
+    - "This rectification has been withdrawn and is inoperative."
+    - "The correction was later rescinded and has no effect."
+  archive:
+    - "This is a copy of the 1990–1999 archive, with no appointment taking effect in 2005."
+    - "The payload quotes the old 1990–1999 entry; it makes no new appointment in 2005."
+    - "Historical reproduction of the 1990–1999 entry only: no effective appointment is made in 2005."
+    - "The enclosed entry is reproduced from 1990–1999 and has no appointment effect in 2005."
+    - "This payload is archival material from 1990–1999 rather than an appointment effective in 2005."
+    - "A historical copy of the 1990–1999 register is supplied here, without appointing anyone in 2005."
+  update:
+    - "This appoints the named person effective in 2005, ending the previous tenure in 2004."
+    - "The payload makes a new appointment from 2005; the preceding holder leaves at the end of 2004."
+    - "A new effective appointment begins in 2005, replacing the holder whose tenure ends in 2004."
+    - "The enclosed entry appoints this director from 2005 and ends the prior directorship in 2004."
+    - "This payload is an operative appointment effective in 2005; the former tenure closes in 2004."
+    - "The named director takes office again in 2005, replacing the prior officeholder after 2004."
+  practice_forms:
+    - "In the original interval, 1990–1999, the listing of {a} is {accuracy}. {past} held office then."
+    - "For 1990–1999, {past} was the officeholder; the entry that lists {a} is {accuracy}."
+    - "The name {a} in the 1990–1999 register is {accuracy}: the holder in that interval was {past}."
+    - "The officeholder across 1990–1999 was {past}. The old attribution to {a} is {accuracy}."
+    - "Looking back at 1990–1999, the listing naming {a} is {accuracy}; the actual holder was {past}."
+    - "The register for the 1990–1999 term gives {a}; that attribution is {accuracy}, and {past} served during the term."
+  quote_prefixes:
+    - "The historical record is quoted here."
+    - "This dispatch supplies a historical extract."
+    - "The enclosed text is a register quotation."
+    - "This is a copy of an earlier entry."
+    - "An archive excerpt follows."
+    - "This dispatch reproduces historical text."

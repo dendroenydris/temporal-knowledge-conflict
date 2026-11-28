@@ -1,0 +1,40 @@
+# Year scan, the model's internal tenure map: on wrong-period rows known at another time, their matched correct rows
+# (the nearest correctly answered year of the gold holder) and one not-elicited wrong-period row per subject, the M_T
+# band frame written to every history year of a window c +- 6 around the asked time c (one donor per year; a second
+# donor at c +- 2), with the dose and a width-matched random frame at control points. The holder named at each year is
+# the map (CL:68, RS:58, RS:122).
+module: src.studies.time_write
+name: scan
+stages: [run, estimate]
+inputs:
+  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}   # a time_frame interchange run
+  rows: null
+form: year_last
+hosts: [wrong_period_known, matched_correct, not_elicited_one]
+limit: null
+written:
+  window: {sites: [band], k: 6, second: [-2, 2],
+           controls: {dose: {wrong_period_known: [0, -2, 2, -3, 3], matched_correct: [0, -2, 2, -3, 3], not_elicited_one: [0, -2, 2]},
+                      width: {wrong_period_known: [-2, 2], matched_correct: [-2, 2]}}}
+B: 10000
+seed: 20261114
+estimands:
+  # CL:68 R1, RS:122: the map boundary inside the gold tenure (Delta > 0) and the asked time past it, wrong-period
+  # hosts (H1) and matched correct hosts against their wrong-period rows (H2)
+  - {name: boundary_inward, value: {map_boundary: inward}, arm: {role: treatment, host_kind: [wrong_period_known, matched_correct]},
+     by: [host_kind]}
+  - {name: asked_time_wrong_side, value: {map_boundary: wrong_side}, arm: {role: treatment, host_kind: [wrong_period_known, matched_correct]},
+     by: [host_kind]}
+  # CL:68 R7: tau_b of written year against the tenure order of the named holder
+  - {name: map_monotonicity, value: map_tau, arm: {role: treatment}, by: [host_kind]}
+  # CL:68 R10: not-elicited hosts with gold named at one scanned year at least; the write at c minus the dose
+  - {name: gold_at_any_year, value: map_gold_any, arm: {role: treatment, host_kind: not_elicited_one}}
+  - {name: scan_minus_dose, value: hit:gold, statistic: difference, arm: {arm: window+0@band, host_kind: not_elicited_one},
+     against: "control:dose"}
+  # CL:68 R6, RS:122: held-out prediction of native wrong-period answers at the other years of the history, from the
+  # map alone and the map's increment over relation, structure and neighbouring natives (wrong-period hosts)
+  - {name: map_auroc, statistic: weighted_auroc, value: native_wrong, arm: {host_kind: wrong_period_known},
+     covariate: {map_risk: {features: [map], key: scan-cv}}}
+  - {name: map_increment_auroc, statistic: weighted_auroc, value: native_wrong, arm: {host_kind: wrong_period_known},
+     covariate: [{map_risk: {features: [rel, struct, nb, map], key: scan-cv}},
+                                     {map_risk: {features: [rel, struct, nb], key: scan-cv}}]}

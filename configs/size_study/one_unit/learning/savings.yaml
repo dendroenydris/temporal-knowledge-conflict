@@ -1,0 +1,8 @@
+# One block of two entities (size=one_unit); the doses the estimands read.
+blocks: [1, 2]
+limit_blocks: 1
+entities: 2
+acquisition_presentations: 1
+slot_presentations: 1
+savings: {doses: [8, 32]}
+B: 200

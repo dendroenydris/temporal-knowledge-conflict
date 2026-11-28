@@ -1,0 +1,13 @@
+# Year-first, full-identifier pairs at the recorded patch years under the order adapters.
+defaults:
+  - /study/time_route/site_learned@_here_
+  - _self_
+name: site_order_patch
+variant: site_year_patch
+form: Q1
+spans: [time]
+layers: [0, 7, 15, 23, 30]
+copy: true
+adapters: [acquisition, NL, OL, OL+RB]
+first_divergent: false
+estimands: []

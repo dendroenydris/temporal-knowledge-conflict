@@ -1,0 +1,25 @@
+# Handover-crossing bound on decoded-year errors (RS:119): share of wrong-period rows whose residual-calibrated
+# decoded year crosses the handover toward vs away from the answered holder, and correct-row decoder error SD.
+module: src.studies.time_read
+name: offset_crossing
+mode: offset_crossing
+stages: [run, estimate]
+inputs:
+  paired_offset_run: ${latest:${paths.output_dir}/study/paired_offset/${model.name}}
+  rows: null
+  scores: null
+min_trend_rows: 20
+B: 10000
+seed: 20261114
+estimands:
+  - {name: excess_all, value: {crossed_handover: excess}, arm: wp, by: [model]}
+  - {name: toward_all, value: {crossed_handover: toward}, arm: wp, by: [model]}
+  - {name: mirror_all, value: {crossed_handover: mirror}, arm: wp, by: [model]}
+  - {name: directed_all, value: directed_offset:e, arm: wp, by: [model]}
+  - {name: excess_by_form, value: {crossed_handover: excess}, arm: wp, by: [model, form]}
+  - {name: directed_by_form, value: directed_offset:e, arm: wp, by: [model, form]}
+  - {name: excess_by_need, value: {crossed_handover: excess}, arm: wp, by: [model, need_bin]}
+  - {name: toward_by_need, value: {crossed_handover: toward}, arm: wp, by: [model, need_bin]}
+  - {name: mirror_by_need, value: {crossed_handover: mirror}, arm: wp, by: [model, need_bin]}
+  - {name: directed_by_need, value: directed_offset:e, arm: wp, by: [model, need_bin]}
+  - {name: decoder_err_sd, value: decoded:e, statistic: sd, arm: correct, by: [model, form], params: {ddof: 0}}

@@ -1,0 +1,10 @@
+# Adapt timelines into histories, annual states and the alias-collision audit.
+step: bundle
+facts: ${paths.final_data}/facts.jsonl
+output_dir: ${paths.data_dir}/bundle
+
+# Path string recorded in every row's provenance, and so part of the pinned output hashes: keep the value
+# to reproduce the thesis bytes, or set it to `input` for new data.
+source_path_label: /sc/home/yuxin.xue/kc/data/processed/wikidata_layer1_1990_2024.jsonl
+# Schema version string stored in every row.
+contract_version: temporal-v3-layer1-3

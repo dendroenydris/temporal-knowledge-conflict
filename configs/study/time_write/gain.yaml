@@ -1,0 +1,30 @@
+# CL:85: centred gains of a host's own time coordinates.
+module: src.studies.time_gain
+name: gain
+stages: [run, estimate]
+inputs:
+  rows: null
+  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}
+  scan_rows: ${latest:${paths.output_dir}/study/scan/${model.name}}/rows.jsonl
+sites: {star: [23], band: [10, 12, 14, 16, 18, 20, 22]}
+layer_sites: {in: 16, star: 23, late: 28}
+model_key: llama3
+max_new: 24
+batch: 96
+limit: null
+B: 10000
+seed: 20261023
+estimands:
+  - {name: own_15_minus_random, value: hit:gold, arm: "Own:band:1.5", against: "Rand:band:1.5", statistic: gain_contrast, params: {union_seed: 20261023}, by: [model, form, stratum]}
+  - {name: own_2_minus_random, value: hit:gold, arm: "Own:band:2", against: "Rand:band:2", statistic: gain_contrast, params: {union_seed: 20261023}, by: [model, form, stratum]}
+  - {name: own_3_minus_random, value: hit:gold, arm: "Own:band:3", against: "Rand:band:3", statistic: gain_contrast, params: {union_seed: 20261023}, by: [model, form, stratum]}
+  - {name: own_2_minus_dose, value: hit:gold, arm: "Own:band:2", against: "Dose:band:2", statistic: gain_contrast, params: {union_seed: 20261023}, by: [model, form, stratum]}
+  - {name: own_3_minus_15, value: hit:gold, arm: "Own:band:3", against: "Own:band:1.5", statistic: gain_contrast, params: {union_seed: 20261023}, by: [model, form, stratum]}
+  - {name: year_minus_residual, value: hit:gold, arm: "FrameYear:band:2", against: "FrameResidual:band:2", statistic: gain_contrast, params: {union_seed: 20261023}, by: [model, form, stratum]}
+  - {name: mean_1, value: hit:gold, arm: "Mean:band:1", statistic: gain_contrast, params: {union_seed: 20261023}, by: [model, form, stratum]}
+  - {name: mean_2_minus_wrong_mean, value: hit:gold, arm: "Mean:band:2", against: "WrongMean:band:2", statistic: gain_contrast, params: {union_seed: 20261023}, by: [model, form, stratum]}
+  - {name: own_2_margin_minus_random, value: {margin: [gold, wp]}, arm: "Own:band:2", against: "Rand:band:2", statistic: gain_contrast, params: {union_seed: 20261023}, by: [model, form, stratum]}
+  - {name: native_margin, value: {margin: [gold, wp]}, arm: native, statistic: gain_contrast, params: {union_seed: 20261023}, by: [model, form, stratum]}
+  - {name: mean_year_drift, value: column:year_drift, arm: {arm: ["Own:band:1.5", "Own:band:2", "Own:band:3"]}, statistic: gain_contrast, params: {union_seed: 20261023}, by: [model, form, stratum, arm]}
+  - {name: nearest_year_drift, value: column:year_drift, arm: {arm: ["nearest_centre:1.5", "nearest_centre:2", "nearest_centre:3"]},
+     statistic: gain_contrast, params: {union_seed: 20261023}, by: [model, form, stratum, arm]}

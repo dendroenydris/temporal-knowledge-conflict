@@ -1,0 +1,56 @@
+# Which holder is named when a reference note before the question asserts the applicable holder, an earlier holder
+# (dated at its own time, misdated at the asked time, or undated) or a same-role holder of another subject, on the
+# states of the planning pass whose applicable holder the model recalls or recognises (at most `cap` per history).
+# Estimates: the misdated against the expired dated note on answers naming the earlier holder (RC:77, reported as
+# misdated minus expired), the expired dated against the undated earlier-holder note on correct answers (RC:92), and
+# the uptake of the asserted holder (RS:155). Run: python -m src.run study=context/reference_notes model=<model>
+module: src.studies.context
+name: reference_notes
+scenario: real
+stages: [run, estimate]
+inputs:
+  known: "${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl"
+  materials:
+    sample: ${paths.data_dir}/materials/sample
+    census_remainder: ${paths.data_dir}/materials/census_remainder
+  name_caches: ["${paths.data_dir}/metadata/names/holder.json", "${paths.data_dir}/metadata/names/lenient.json"]
+  rows: null           # estimate: rows of another run (default: this run's)
+answer_format: default
+forms_config: configs/prompts/questions.yaml
+forms: [year_first, year_last]
+arms:
+  table:
+    native: null
+    applicable_dated: {holder: a, time: year}
+    applicable_undated: {holder: a, time: null}
+    expired_dated: {holder: w, time: T_prime}
+    misdated: {holder: w, time: year}
+    wrong_period_undated: {holder: w, time: null}
+    nonhistory_undated: {holder: z, time: null}
+limit: null
+batch: 96
+max_new: 64
+B: 2000
+seed: 20261015
+plan:
+  cap: 4                     # states per history
+  # hash order keys sha256("<key>|history|candidate or state"); opaque seed values
+  hash_keys: {foil: sprint-20261010.A4.foil, select: sprint-20261010.A4.select}
+  notes:
+    dated: "As of {year}, {statement}."
+    present:
+      person: "{answer} is the {role} of {subject}"
+      P102: "{subject} is a member of the political party {answer}"
+      P108: "{subject} has the employer {answer}"
+      P127: "{subject} is owned by {answer}"
+      P463: "{subject} is a member of the organization {answer}"
+      P54: "{subject} is a member of the sports team {answer}"
+      P749: "{subject} has the parent organization {answer}"
+
+estimands:
+  - {name: dated_context_adoption_by_wording, statistic: ratio, value: {equals: [classification, w]},
+     arm: expired_dated, against: misdated, by: [model, form]}
+  - {name: dated_context_other_period_vs_undated, statistic: ratio, value: {equals: [classification, A]},
+     arm: expired_dated, against: wrong_period_undated, by: [model, form]}
+  - {name: adoption, statistic: ratio, value: "hit:asserted", arm: {arm: [expired_dated, misdated]},
+     by: [model, form, arm]}

@@ -1,0 +1,43 @@
+# Paired year offset (RS:119, CL:81): fold-routed ridge decoder on band-frame coordinates; wrong-period rows against
+# same-history matched correct comparators (|dT| <= 2, same handover-distance bin) and same-year cross-subject pool.
+module: src.studies.time_read
+name: paired_offset
+mode: paired_offset
+stages: [run, estimate]
+inputs:
+  template_run: ${latest:${paths.output_dir}/study/time_write/templates/${model.name}}
+  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}
+  known: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
+  support: ${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl
+  rows: null
+  scores: null
+forms: [P0, P1]
+answer_format: default
+layers: [10, 12, 14, 16, 18, 20, 22]
+limit: null
+B: 10000
+seed: 20261114
+estimands:
+  - {name: offset_wp_minus_comparator, value: decoded:o_tilde, statistic: difference, arm: wp, against: comparator,
+     by: [model, form, stratum]}
+  - {name: w_directed_wp_minus_comparator, value: directed_offset:o_tilde, statistic: difference, arm: wp,
+     against: comparator, by: [model, form, stratum]}
+  - {name: offset_wp_minus_comparator_mde, value: decoded:o_tilde, statistic: detectable, arm: wp, against: comparator,
+     by: [model, form, stratum], params: {paired: true}}
+  - {name: w_directed_wp_minus_comparator_mde, value: directed_offset:o_tilde, statistic: detectable, arm: wp,
+     against: comparator, by: [model, form, stratum], params: {paired: true}}
+  - {name: ne_minus_known_offset, value: decoded:o_tilde, statistic: two_group_difference,
+     arm: {arm: wp, stratum: not_elicited}, against: {arm: wp, stratum: known}, by: [model, form],
+     params: {pair_against: comparator}}
+  - {name: ne_minus_known_w_directed, value: directed_offset:o_tilde, statistic: two_group_difference,
+     arm: {arm: wp, stratum: not_elicited}, against: {arm: wp, stratum: known}, by: [model, form],
+     params: {pair_against: comparator}}
+  - {name: cross_subject_offset, value: decoded:o_tilde, statistic: same_year_cross_subject, arm: wp_all, against: pool,
+     by: [model, form, stratum]}
+  - {name: cross_subject_w_directed, value: decoded:o_tilde, statistic: same_year_cross_subject, arm: wp_all,
+     against: pool, by: [model, form, stratum], params: {directed: true}}
+  - {name: slope_wp, value: decoded:year, covariate: column:time, statistic: slope, arm: wp_all, by: [model, form, stratum]}
+  - {name: within_subject_slope_wp, value: decoded:year, covariate: column:time, statistic: slope, arm: wp_all,
+     by: [model, form, stratum], params: {within: true}}
+  - {name: slope_wp_minus_pool, value: decoded:year, covariate: column:time, statistic: slope, arm: wp_all,
+     against: pool, by: [model, form, stratum], params: {match_covariate: true}}

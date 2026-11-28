@@ -1,0 +1,27 @@
+# Recovery of wrong-period answers by the contrast of the asked time against the answered holder's time: the
+# prototype difference mu(T) - mu(T_w) added inside the main-layer M_T frame (contrast@star, RC:74) and outside it
+# (contrast_out@star), and as a shift of the band coordinates (contrast@band); controls: a random direction in the
+# write's own space (in_frame) and the same vector projected into a width-matched random frame (dose), both at the
+# write's actual L2. Run: python -m src.run study=time_write/recovery model=<model>
+module: src.studies.time_write
+name: recovery
+stages: [run, estimate]
+inputs:
+  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}   # a time_frame interchange run
+  rows: null           # estimate: rows of another run (default: this run's)
+form: year_last     # the question form of the frames run (configs/prompts)
+hosts: [wrong_period_known]
+limit: null
+written:
+  contrast:
+    sites: [star, band]
+    controls: {in_frame: [104, 105, 106], dose: [104, 105, 106]}
+B: 10000
+seed: 20261114
+estimands:
+  - {name: hit_gold, value: hit:gold, arm: {arm: [native, contrast@star, contrast_out@star, contrast@band]}, by: [arm]}
+  - {name: hit_gold_controls, value: hit:gold, arm: {control_of: [contrast@star, contrast_out@star, contrast@band]}, by: [control_of, control_kind]}
+  - {name: time_contrast_recovery, value: hit:gold, statistic: difference, arm: contrast@star, against: control:in_frame}
+  - {name: contrast_minus_dose, value: hit:gold, statistic: difference, arm: contrast@star, against: control:dose}
+  - {name: band_minus_in_frame, value: hit:gold, statistic: difference, arm: contrast@band, against: control:in_frame}
+  - {name: band_minus_dose, value: hit:gold, statistic: difference, arm: contrast@band, against: control:dose}

@@ -1,0 +1,22 @@
+# The records, question and year cuts separate the source's content from the recipient's record address.
+module: src.studies.time_route_witness
+name: record_witness
+variant: record_witness
+stages: [run, estimate]
+inputs: {units: null, recurrent_units: null, rows: null}
+materials: {units: 120, seed: 20261016, recurrent_units: 120, recurrent_seed: 20261023}
+panels: [main, positive_control, recurrent]
+limit: null
+dev_units: 24
+max_new: 48
+batch: 64
+B: 10000
+seed: 20261023
+estimands:
+  - {name: positive_control, value: hit:source, arm: {split: positive_control, family: X_iso},
+     by: [model, form, span, question]}
+  - {name: donor_holder, value: hit:source, arm: {split: main, family: X_iso, source: [donor_t0, donor_t1], question: [name, badge]},
+     by: [model, form]}
+  - {name: recurrent_both, value: both_tenures, statistic: difference,
+     arm: {split: recurrent, family: X_iso, question: badge}, against: {split: recurrent, family: X_random, question: badge},
+     by: [model, form, span]}

@@ -1,0 +1,9 @@
+# One block, four histories, one readout subject, minimum updates (size=one_unit).
+blocks: [1]
+subjects: 4
+limit: 1
+checkpoint_every: 1
+acquisition: {checkpoints: [1, 2], threshold: 0.90, required_passes: 1}
+fork: {updates: 1}
+reference_rule: {blocks: [1], updates: 1}
+B: 20

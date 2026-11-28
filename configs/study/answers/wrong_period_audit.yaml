@@ -1,0 +1,64 @@
+# Other answer formats on the wrong-period cells of the planning pass against matched correct cells (four tiers of
+# matching; the first tier a cell has is its control). D(T): at the asked time, the verification log-odds (Yes - No)
+# of the answered holder minus that of the applicable holder (CL:21: on wrong-period cells, and wrong-period minus
+# matched control). The probe plan (verification with and without the question, forced choice in both orders, start
+# and stop years) is the wrong_period_audit planner's. Run: python -m src.run study=answers/wrong_period_audit model=<model>
+module: src.studies.answer_formats
+name: wrong_period_audit
+stages: [audit, estimate]
+
+inputs:
+  known: "${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl"
+  rows: null                       # estimate: rows of another run (default: this run's)
+  materials:
+    sample: ${paths.data_dir}/materials/sample
+    census_remainder: ${paths.data_dir}/materials/census_remainder
+  support: "${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl"
+  # holder surfaces: the materials' canonical names, else the English label of the name tables
+  name_caches: ["${paths.data_dir}/metadata/names/holder.json",
+                "${paths.data_dir}/metadata/names/lenient.json"]
+
+tier: incumbent
+limit: null                        # first N wrong-period cells (unit id order) with their controls (null: all)
+templates: configs/prompts/questions.yaml
+answer_format: default             # as the planning pass (default | answer_tag)
+answer_tag_suffix: " Output the answer inside <answer>...</answer>."
+
+plan:
+  window: [1990, 2024]             # anchor years outside are dropped
+  # hash order keys sha256("<hash_namespace>|<role>|<model key>|history|T|candidate"); opaque seed values
+  hash_namespace: wp-temporal-audit-r2
+  greedy_every: 10                 # greedy generation on prompts whose hash is 0 mod this (descriptive token forms)
+  full_generation_subjects: 12      # every prompt of these WP subjects (and their controls) is also generated
+  gen_max_new: {V: 12, Vq: 12, foil: 12, F: 32}
+  r_max_new: {default: 8, answer_tag: 20}
+draw_key: null
+
+probes:
+  yes_no_instruction: " Reply with only Yes or No."
+  year_instruction: " Reply with only the year."
+  vq_person: "Was {x} the {role} of {subject} in {T}?"
+  vq:
+    P102: "Was {subject} a member of the political party {x} in {T}?"
+    P108: "Did {subject} have the employer {x} in {T}?"
+    P127: "Was {subject} owned by {x} in {T}?"
+    P463: "Was {subject} a member of the organization {x} in {T}?"
+    P54: "Was {subject} a member of the sports team {x} in {T}?"
+    P749: "Did {subject} have the parent organization {x} in {T}?"
+  r_person: "In which year did {x} {verb} being the {role} of {subject}?"
+  r: "In which year did {subject} {verb} {predicate}?"
+  r_predicate:
+    P102: "being a member of the political party {x}"
+    P108: "having the employer {x}"
+    P127: "being owned by {x}"
+    P463: "being a member of the organization {x}"
+    P54: "being a member of the sports team {x}"
+    P749: "having the parent organization {x}"
+
+batch: 64
+B: 2000
+seed: 20261016
+estimands:
+  - {name: probe_summary, statistic: ratio, value: "column:value", by: [model, form, measure], params: {macro: true}}
+  - {name: probe_matched_controls, statistic: ratio, value: "column:value", arm: minus_matched,
+     by: [model, form, measure], params: {macro: true}}

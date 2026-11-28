@@ -1,0 +1,44 @@
+# Interchange learned time and joint frames on the other subject fold, against random frames and same-dose writes.
+# Band dose controls share a scale across layers; year-in-words donors reuse the same frames.
+module: src.studies.time_frame
+name: interchange
+stages: [fit, run, estimate]
+inputs:
+  materials: ["${paths.data_dir}/rebound/sample", "${paths.data_dir}/rebound/census_remainder"]
+  labels: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl   # the label pass of the year-last form
+  frames_run: null     # frames of another run (default: this run's)
+  rows: null           # estimate: rows of another run (default: this run's)
+name_caches: ["${paths.data_dir}/metadata/names/holder.json",
+              "${paths.data_dir}/metadata/names/lenient.json"]
+form: year_last
+forms:
+  year_last: {template: P1}
+  words: {template: P1, year: words}
+source_forms:          # the source question in another form, read through the M_T frames (year-change pairs)
+  words: {per_recipient: 2}
+pairs:
+  key: rq1-subspace-20261024     # seed key of folds, draws and schedules
+  quota: {MT-change: 4, MT-noop: 3, S_TJ0: 2, S_T0J: 2, S_TJ4: 2, agree-change: 1}   # pairs per base and stratum
+sites: null            # in, star (main), late, band: configs/model_study/<model>/time_frame/interchange.yaml
+fit: {method: boundless, updates: 768, batch: 32, orthogonal_map: cayley, seed: 103, futility: true, check_seed: 104,
+      dev_subjects: 16, dev_limit: 150}
+frames:                # label x site x training fold (both) x seed; schedule: matched = one schedule for its labels
+  - {label: [MT, MJ], site: [in, star, late]}
+  - {label: MT, site: band}
+  - {label: [MT, MJ], site: band, schedule: matched}
+controls: {width: [104], dose: [104]}
+full_state: star
+max_new: 24
+batch: 64
+limit: null            # first N recipients of the evaluation pairs
+B: 10000
+seed: 20261114
+estimands:
+  # RC:67 absolute_time_interchange, RC:68 episode_time_interchange (CL:30, RS:86): learned Delta minus dose Delta on D_TJ
+  - {name: absolute_time_interchange, value: {hit_difference: [MT, MJ]}, statistic: difference, arm: MT@band-matched,
+     against: "control:dose", where: D_TJ}
+  - {name: episode_time_interchange, value: {hit_difference: [MT, MJ]}, statistic: difference, arm: MJ@band-matched,
+     against: "control:dose", where: D_TJ}
+  # CL:36: donors with the year in words, band hit:M_T minus dose
+  - {name: word_donors_minus_dose, value: hit:MT, statistic: difference, arm: {arm: MT@band, source_form: words},
+     against: "control:dose", where: MT-change}
