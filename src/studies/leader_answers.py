@@ -5,11 +5,15 @@ from collections import Counter
 from functools import partial
 import re
 
+import pandas as pd
+
 from src.core.answer.parse import toks, unwrap
 from src.core.answer.resolve import TIERS, name_tier
 from src.scenarios import leader_histories as LH
 from src.core.answer.candidates import parse_answer
 from src.study.text import TextJob, run_text
+from src.core.outcomes import outcome
+from src.core.table import score_bank
 from src.utils.formats import dumps
 from src.utils.hashing import seeded_key
 
@@ -140,6 +144,23 @@ def fit_templates(model, dev_units, max_new, batch):
         fits.append(("dated" if c["time"] is not None else "undated", g.text, LH.inventory(unit).get(expected),
                      unit["recipient"]["org"], c["time"], bool(q and q == expected and q in "ABC")))
     return modal_templates(fits)
+
+
+
+@outcome
+def runner_up_adjacent(rows, scores, chance=False):
+    """The stronger non-gold holder, or its uniform-choice baseline, is adjacent to the queried decade."""
+    bank = score_bank(scores)
+    values = []
+    for r in rows.itertuples():
+        other = sorted(set(r.pattern) - {r.pattern[r.decade]})
+        score = bank.get(r.row, {})
+        if not other or not set(other) <= score.keys():
+            values.append(None)
+            continue
+        near = set(r.pattern[max(0, r.decade - 1):r.decade + 2]) - {r.pattern[r.decade]}
+        values.append(len(near & set(other)) / len(other) if chance else float(max(other, key=score.get) in near))
+    return pd.Series(values, index=rows.index, dtype=float)
 
 
 def run_leader(model, e, out, run, extra):

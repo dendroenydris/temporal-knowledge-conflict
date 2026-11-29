@@ -1,16 +1,17 @@
-"""Question-level inputs shared by the reanalyses of the T1 and T2 runs."""
+"""Question-level inputs shared by the reanalyses of the answers and context runs."""
 from collections import defaultdict
 
-from src.core.known import saved_answer
+from src.core.known import LEGACY_CATEGORIES, saved_answer
 from src.core.table import score_bank
 from src.reanalysis.tables import read
 from src.reanalysis.value_support import StatePredictors, SupportFit
 
 
-def labeled_applicable(row):
-    """Applicability from native labels, including older rows with only a gold label."""
-    labels = row["labels"] or {}
-    return labels.get("applicable", row.get("applicable") or ([labels["gold"]] if labels.get("gold") else []))
+def answer_class(row, tier):
+    """Use the presentation judgment for primary applicability when available."""
+    rel = row.get("relation")
+    return ((row.get("presentation_class") if tier == "primary" else None)
+            or row.get("category") or LEGACY_CATEGORIES.get(rel, rel))
 
 
 class AnswerInputs:
@@ -49,9 +50,6 @@ class AnswerInputs:
                 raise ValueError(f"duplicate dated answer: {key}, {year}")
             self.dated[key][year] = r
             label = saved_answer(r)
-            # An explicit empty primary set stays empty, and endorsement is a presentation judgment.
-            if r.get("primary_applicable") == []:
-                label["G"] = []
             self.states[(*key, year)] = dict(G=label["G"], U=label["U"], cls=r.get("presentation_class"),
                                                endorsed=r.get("endorsed") or [], hd=r.get("handover_distance"))
             for holder in label["G"]:

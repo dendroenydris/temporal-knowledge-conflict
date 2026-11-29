@@ -8,7 +8,9 @@ import numpy as np
 import pandas as pd
 from scipy.special import expit
 
+from src.reanalysis.answer_inputs import answer_class
 from src.core import table
+from src.core.known import applicability
 from src.core.answer import Answer, FORMS, Reader, relation
 from src.core.answer.classify import MentionParser, classify_conflict, logsumexp, score_support
 from src.core.answer.parse import extract_answer, parse_recall
@@ -28,6 +30,7 @@ EXTRA = {
     "state_kind": str, "prompt": str, "property": str, "state": str, "category": str, "tier": str, "applicable": list,
     "uncertain": list, "evaluable": bool, "planning_category": str, "planning_identity": str, "planning_gold": str,
     "planning_applicable": list, "presentation_class": str, "endorsed": list, "primary_applicable": list,
+    "primary_uncertain": list,
     "technical": bool, "holder_count": int, "inventory": list, "K_world": str, "K_recall": str, "recalled_count": int,
     "handover_distance": float, "assertion_true": bool, "matched_prompt": str, "asserted": str, "p_yes": float,
     "recalled_ids": list, "recognised_ids": list, "recall_available": bool, "excluded": bool,
@@ -49,11 +52,13 @@ def read_annual(text, done, missing, _, *, row, reader, history, app, fmt, taxon
         parser, member, conflict_reader = taxonomy
         primary = history.applicability(row["year"], "primary")
         primary_label = classify(conflict_reader, history.holders, primary, row)
+        answer_text = extract_answer(text, fmt) if fmt == "answer_tag" else text
         c = classify_conflict({**row, "applicability": primary},
-                              {**primary_label, "raw_text": text, "truncated": not done, "technical_missing": bool(missing)},
+                              {**primary_label, "raw_text": answer_text, "technical_missing": bool(missing)},
                               parser, history, member)
         out.update(presentation_class=c["presentation_class"], endorsed=c["endorsed_ids"],
-                   primary_applicable=c["G"], technical=c["technical"], handover_distance=c["handover_distance"])
+                   primary_applicable=c["G"], primary_uncertain=c["U"],
+                   technical=c["technical"], handover_distance=c["handover_distance"])
     if planning:
         p, preader, holders = planning
         pa = classify(preader, holders, p["applicability"], p)
@@ -250,17 +255,24 @@ def census_first(rows):
 
 
 @where
-def census_history(rows):
-    """One year-first census row per history."""
-    return census_first(rows) & ~rows.duplicated(["model", "form", "history"])
+def valid_first(rows):
+    """Year-first census rows whose year has a valid holder."""
+    return census_first(rows) & rows["valid_applicable"].str.len().gt(0)
 
 
 @where
-def census_history_with_views(rows):
-    return census_history(rows) & rows["popularity"].notna()
+def valid_history(rows):
+    """One row per history with a valid_first row."""
+    keep = valid_first(rows)
+    return keep & ~rows[keep].duplicated(["model", "form", "history"]).reindex(rows.index, fill_value=True)
 
 
-def value_count_rows(rows, scores, views):
+@where
+def valid_history_with_views(rows):
+    return valid_history(rows) & rows["popularity"].notna()
+
+
+def value_count_rows(rows, scores, views, person_relations, *, tier):
     """Add history span, log10 median daily views (2022), and the uniform wrong-period guess rate."""
     first = rows[census_first(rows)]
     years = first.groupby(["model", "history"])["time"].agg(["min", "max"])
@@ -269,8 +281,17 @@ def value_count_rows(rows, scores, views):
     popularity = {q: log10(v) for q, v in zip(frame["subject_id"], frame["median_daily_views_2022"]) if v > 0}
     rows = rows.assign(history_years=[span.get((m, h)) for m, h in zip(rows["model"], rows["history"])],
                        popularity=rows["subject"].map(popularity))
-    rows["guess_wrong_period"] = [(k - len(g or []) - len(u or [])) / k if k else None
-                                  for k, g, u in zip(rows["holder_count"], rows["applicable"], rows["uncertain"])]
+    records = rows.to_dict("records")
+    rows["valid_applicable"] = [applicability(r, tier) for r in records]
+    rows["valid_category"] = [answer_class(r, tier) for r in records]
+    cardinality = rows["valid_applicable"].str.len().clip(upper=2)
+    rows["primary_cardinality"] = cardinality.map({0: "zero", 1: "single", 2: "multiple"})
+    rows["history_kind"] = np.where(rows["property"].isin(person_relations), "person_role", "other")
+    uncertain = [(r.get("primary_uncertain") if tier == "primary" else None) for r in records]
+    rows["guess_wrong_period"] = [
+        (k - len(set(g) | set(u if isinstance(u, list) else fallback or []))) / k if k else None
+        for k, g, u, fallback in zip(rows.holder_count, rows.valid_applicable, uncertain, rows.uncertain)
+    ]
     return rows, scores
 
 
@@ -350,7 +371,10 @@ def handover_curves(cfg, out):
 
 def estimate(cfg, out):
     views = cfg.study.inputs.get("subject_views")
-    transform = (lambda r, s: value_count_rows(r, s, views)) if views else None
+    transform = None
+    if views:
+        relations = load_templates(cfg.study.forms_config)["person_relations"]
+        transform = lambda r, s: value_count_rows(r, s, views, relations, tier=cfg.study.applicability)
     write_estimates(cfg, out, run_info(cfg), transform)
 
 

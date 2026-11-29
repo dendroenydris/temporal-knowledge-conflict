@@ -16,7 +16,7 @@ from sklearn.linear_model import LinearRegression
 from src.core import table
 from src.core.known import saved_answer
 from src.core.outcomes import outcome
-from src.core.stats import _interval, _resample, _seed, boot, estimate_row, percentile_boot, select, table_statistic
+from src.core.stats import percentile_interval, _resample, _seed, boot, estimate_row, percentile_boot, select, table_statistic
 from src.methods.lora import LoraRecipe, adapter_state, attach_lora, language_model, put_adapter
 from src.scenarios import injection_corpus as ic
 from src.study.learning import Fit, fit_with_checks, save_selection
@@ -56,12 +56,12 @@ def _row(run, e, cell, pt, ci, n_u, n_r, B, sd):
     return estimate_row(e.name, cell, e.statistic, pt, ci, n_units=int(n_u), n_rows=int(n_r), **(run or {}),
                         value=str(e.value), arm=None if e.arm is None else str(e.arm),
                         against=None if e.against is None else str(e.against), n_missing=0,
-                        unit=e.unit, B=B, seed=sd % (2 ** 31))
+                        unit=e.unit, B=B, seed=sd)
 
 
 def _grid_rows(run, e, cells, point, draws, n_u, n_r, B, sd) -> list[dict]:
     """Estimate rows of a curve from its point vector and bootstrap draws."""
-    return [_row(run, e, cell, point[j], _interval(draws[:, j]), n_u, n_r, B, sd) for j, cell in enumerate(cells)]
+    return [_row(run, e, cell, point[j], percentile_interval(draws[:, j]), n_u, n_r, B, sd) for j, cell in enumerate(cells)]
 
 
 def _subject_cells(rows, key, value, subjects, cells):
@@ -117,6 +117,8 @@ def selectivity_residual(rows, scores, e, *, B, seed, run):
 @table_statistic
 def matched_triple_difference(rows, scores, e, *, B, seed, run):
     """At each grid far_eval shift: (held - far_eval, treated - control) dated minus timeless."""
+    bootstrap = e.params.get("bootstrap", {})
+    B, seed = bootstrap.get("B", B), bootstrap.get("seed", seed)
     grid = [float(g) for g in e.params["grid"]]
     probes = rows[rows["split"] == "probe"]
     dp, tp = probes[probes["mode"] == "dated"], probes[probes["mode"] == "timeless"]
@@ -131,15 +133,26 @@ def matched_triple_difference(rows, scores, e, *, B, seed, run):
         ok = np.isfinite(x)
         return _interp_rows(x[ok], (_nanmean0(M["treated"][ti]) - _nanmean0(M["control"][ci]))[None, ok], grid)[0]
     nt, nc = len(treated), len(control)
-    draw = lambda ti, ci: curve(D, ti, ci) - curve(T, ti, ci)
+    components = e.params.get("components", False)
+
+    def draw(ti, ci):
+        dated, timeless = curve(D, ti, ci), curve(T, ti, ci)
+        return np.stack((dated - timeless, dated, timeless)) if components else (dated - timeless)[None, :]
     sd = _seed(seed, e.name, (run or {}).get("model"))
     rng = np.random.default_rng(sd)
+    picks = zip(_resample(rng, nt, B), _resample(rng, nc, B))
     point = draw(np.arange(nt), np.arange(nc))
-    draws = np.array([draw(ti, ci) for ti, ci in zip(_resample(rng, nt, B), _resample(rng, nc, B))])
-    cells = [{"grid": g} for g in grid]
-    units = [{"estimand": e.name, "by": c, "unit": "draws", "value": None if not np.isfinite(point[j]) else float(point[j]),
-              "draws": draws[:, j][np.isfinite(draws[:, j])].tolist()} for j, c in enumerate(cells)]
-    return _grid_rows(run, e, cells, point, draws, nt + nc, len(dp) + len(tp), B, sd), units
+    draws = np.array([draw(ti, ci) for ti, ci in picks])
+    estimates, units = [], []
+    for i, label in enumerate(("difference", "dated", "timeless") if components else (None,)):
+        cells = [dict(grid=g, component=label) if components else {"grid": g} for g in grid]
+        estimates += _grid_rows(run, e, cells, point[i], draws[:, i], nt + nc, len(dp) + len(tp), B, sd)
+        for j, cell in enumerate(cells):
+            finite = draws[:, i, j][np.isfinite(draws[:, i, j])].tolist()
+            units.append({"estimand": e.name, "by": cell, "unit": "draws",
+                          "value": None if not np.isfinite(point[i, j]) else float(point[i, j]),
+                          "draws": finite, "n": nt + nc, "B": B, "B_finite": len(finite), "seed": sd})
+    return estimates, units
 
 
 @table_statistic
@@ -183,7 +196,8 @@ def exposure_jump_ols(rows, scores, e, *, B, seed, run):
         return float(LinearRegression(fit_intercept=False).fit(X, [y for _, y, _, _ in recs]).coef_[3])
     out = []
     for dose in sorted(d for d in dp["dose"].dropna().unique() if d != "dose0"):
-        xd = float(dp[(dp["dose"] == dose) & (dp["stratum"] == "far_eval")].groupby("subject")["delta_l"].mean().mean())
+        coord_rows = dp[(dp["dose"] == dose) & (dp["stratum"] == "far_eval")].dropna(subset=["delta_l"])
+        xd = float(coord_rows.groupby("subject")["delta_l"].mean().mean())
         recs = []
         sub = dp[(dp["dose"] == dose) & dp["stratum"].isin(["in", "pm1", "pm2_3", "far_eval"])].dropna(subset=["delta_l"])
         if np.isfinite(xd) and len(xs) and xs.min() <= xd <= xs.max():
@@ -199,7 +213,13 @@ def exposure_jump_ols(rows, scores, e, *, B, seed, run):
         stat = lambda ix: np.nan if (v := fit([r for i in ix for r in groups[int(i)]])) is None else v
         pt, lo, hi = (percentile_boot(np.arange(len(groups)), B, sd, stat=stat)[:3]
                       if fit(recs) is not None else (None, None, None))
-        out.append(_row(run, e, {"dose": dose}, pt, (lo, hi), len(groups), len(recs), B, sd))
+        cell = {"dose": dose}
+        if e.params.get("coordinate"):
+            cell["quantity"] = "jump"
+            xd = xd if np.isfinite(xd) else None
+            out.append(_row(run, e, dict(cell, quantity="dose"), xd, None, coord_rows.subject.nunique(),
+                            len(coord_rows), B, sd))
+        out.append(_row(run, e, cell, pt, (lo, hi), len(groups), len(recs), B, sd))
     return out, []
 
 
@@ -218,8 +238,10 @@ def _first_of_each_arm(candidates, limit) -> list[dict]:
     return kept
 
 
-def _states_from_known(rows_path: Path, support_map: dict) -> list[dict]:
+def _states_from_known(rows_path: Path, support_map: dict, target_rule: str) -> list[dict]:
     """Build cohort_state dicts from study/answers/planning_labels rows.jsonl + scores.jsonl."""
+    from src.data.history import unevaluable
+
     forms = {"year_first": "P0", "year_last": "P1", "undated": "Pn"}
     scores_path = rows_path.with_name("scores.jsonl")
     scores = table.read(scores_path, "scores") if scores_path.exists() else pd.DataFrame(columns=["row", "kind", "candidate", "value"])
@@ -229,15 +251,20 @@ def _states_from_known(rows_path: Path, support_map: dict) -> list[dict]:
         if r.get("state_kind") != "annual" or r.get("excluded") or r.get("form") not in forms:
             continue
         h, sa = support_map.get(r["history"]), saved_answer(r)
+        year = int(r["time"]) if r["time"] is not None else None
+        app = h.applicability(year, target_rule) if h and year is not None else unevaluable(target_rule)
+        if target_rule == "primary" and r.get("primary_applicable") is not None:
+            G = list(r["primary_applicable"])
+            app.update(applicable_ids=G, evaluable=bool(G))
+        endorsed = r.get("endorsed")
         inv = list(r.get("inventory") or (h.holders if h else []))
         states.append({
             "prompt_id": r["unit"], "state_id": r.get("state") or r["unit"], "history_id": r["history"],
             "subject_id": r["subject"], "property_pid": r.get("property"), "template_id": forms[r["form"]],
-            "year": None if r.get("time") is None else int(r["time"]), "G": sa["G"], "U": sa["U"], "inventory": inv,
-            "presentation_class": sa["presentation_class"], "endorsed_ids": sa["endorsed_ids"],
+            "year": year, "G": app["applicable_ids"], "U": app["uncertain_ids"], "inventory": inv,
+            "presentation_class": sa["presentation_class"], "endorsed_ids": sa["endorsed_ids"] if endorsed is None else endorsed,
             "raw_text": r.get("text") or "", "completion": "complete" if r.get("done") else "truncated",
-            "applicability": {"applicable_ids": list(r.get("applicable") or sa["G"]), "uncertain_ids": sa["U"],
-                              "evaluable": bool(r.get("evaluable", True))},
+            "applicability": app,
             "text": r.get("prompt") or "", "technical": bool(r.get("technical")),
             "outsider_ids": list(r.get("identities") or []),
             "scores": by_holder.get(r["row"], {}), "emitted_score": by_emitted.get(r["row"], {}).get("emitted"),
@@ -251,8 +278,10 @@ def plan(cfg: DictConfig, out: Path) -> None:
     e = cfg.study
     layer1 = read_jsonl(Path(e.inputs.support))
     if e.inputs.get("known"):
-        states = _states_from_known(Path(e.inputs.known), read_support(e.inputs.support))
+        states = _states_from_known(Path(e.inputs.known), read_support(e.inputs.support), e.target_rule)
     else:
+        if e.target_rule != "primary":
+            raise ValueError("conflict rows use the primary applicability rule")
         responses = {r["prompt_id"]: r for r in read_jsonl(Path(e.inputs.responses))}
         states = [ic.cohort_state(c, responses[c["prompt_id"]], responses[c["prompt_id"]]["rendered_text"])
                   for c in read_jsonl(Path(e.inputs.conflicts)) if c["prompt_id"] in responses]
@@ -271,7 +300,8 @@ def plan(cfg: DictConfig, out: Path) -> None:
         write_jsonl(out / "dated-corpus.jsonl", dated)
         write_json(out / "year-splits.json", splits)
         flagged += [r for r in d_lint if r["issues"]]
-    write_json(out / "plan.json", {"n_candidates": len(candidates), "lint_flagged": flagged})
+    write_json(out / "plan.json", {"n_candidates": len(candidates), "arms": dict(Counter(c["arm"] for c in candidates)),
+                                  "lint_flagged": flagged})
     if flagged:
         raise ValueError(f"{len(flagged)} training records failed the lint")
 

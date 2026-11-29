@@ -1,15 +1,15 @@
 # Which holder is named when a reference note before the question asserts the applicable holder, an earlier holder
 # (dated at its own time, misdated at the asked time, or undated) or a same-role holder of another subject, on the
 # states of the planning pass whose applicable holder the model recalls or recognises (at most `cap` per history).
-# Estimates: the misdated against the expired dated note on answers naming the earlier holder (RC:77, reported as
-# misdated minus expired), the expired dated against the undated earlier-holder note on correct answers (RC:92), and
-# the uptake of the asserted holder (RS:155). Run: python -m src.run study=context/reference_notes model=<model>
+# Estimates: misdated minus expired dated notes on answers naming the earlier holder, expired dated minus undated
+# earlier-holder notes on correct answers, and uptake of the asserted holder.
+# Run: python -m src.run study=context/reference_notes model=<model>
 module: src.studies.context
 name: reference_notes
 scenario: real
 stages: [run, estimate]
 inputs:
-  known: "${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl"
+  known: "${study_run:answers/planning_labels,${model.name}}/rows.jsonl"
   materials:
     sample: ${paths.data_dir}/materials/sample
     census_remainder: ${paths.data_dir}/materials/census_remainder

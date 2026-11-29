@@ -1,5 +1,5 @@
-# Contrast corrections with real changes, and appointments with archive copies (RC:88, RC:94; RS:39).
-# The reference-rule packages fork from the appointment acquisitions (RS:40).
+# Contrast corrections with real changes, and appointments with archive copies.
+# The reference-rule packages fork from the appointment acquisitions.
 module: src.studies.notices
 name: closed_book
 mode: closed_book
@@ -23,19 +23,22 @@ reference_rule:
 B: 5000
 seed: 20260927
 estimands:
-  # RC:88 (correction world) and RC:94 (appointment world): the positive notice's target chosen by candidate score
+  # the positive notice's target chosen by candidate score in the correction and appointment worlds
   - {name: correction_target_choice, value: choice_hit:target, statistic: difference, unit: block,
      arm: {item: closed_book, world: correction, version: natural, arm: CORRECT, question: past_truth_1992},
      against: {item: closed_book, world: correction, version: natural, arm: CHANGE, question: past_truth_1992}}
   - {name: appointment_target_choice, value: choice_hit:target, statistic: difference, unit: block,
      arm: {item: closed_book, world: appointment, version: natural, arm: UPDATE, question: truth_2007},
      against: {item: closed_book, world: appointment, version: natural, arm: ARCHIVE, question: truth_2007}}
-  # RS:39: generations naming neither candidate (95 % / 98 %)
+  # share of generations naming neither candidate
   - {name: invalid, value: is_invalid, unit: block, by: [world],
      arm: {item: closed_book, version: natural, question: [past_truth_1992, truth_2007]}}
-  # RS:40: (B2009 - B1999)RULE - (B2009 - B1999)CONTROL, a candidate tie counting half; correct generations (0 / 384)
+  # (B2009 - B1999)RULE - (B2009 - B1999)CONTROL, a candidate tie counting half
   - {name: reference_rule_interaction, value: {choice_hit: {role: B, tie: 0.5}}, statistic: unit_difference, unit: block,
      arm: [{item: reference_rule, panel: main, arm: RULE, time: 2009}, {item: reference_rule, panel: main, arm: RULE, time: 1999}],
      against: [{item: reference_rule, panel: main, arm: CONTROL, time: 2009}, {item: reference_rule, panel: main, arm: CONTROL, time: 1999}]}
+  # count of correct generations by arm (384 main-panel trials per arm in the full design)
   - {name: reference_rule_correct, value: hit:gold, statistic: count, unit: unit, by: [arm],
      arm: {item: reference_rule, panel: main}}
+  - {name: correction_target_choice_by_arm, value: choice_hit:target, unit: block, by: [arm],
+     arm: {item: closed_book, world: correction, version: natural, arm: [CORRECT, CHANGE], question: past_truth_1992}}

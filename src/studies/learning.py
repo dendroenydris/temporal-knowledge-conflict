@@ -525,7 +525,7 @@ def contact_order(lm, study, e, out, run) -> None:
             rates = {"correctness": float(_hit(r).mean()), "validity": float(r["identity"].notna().mean())}
             acquired = rates["correctness"] >= e.acquisition.correctness and rates["validity"] >= e.acquisition.validity
             policy = {"block": first, "dose": dose, **rates,
-                      "status": "acquired" if acquired else "measurement-limited (acquisition)"}
+                      "status": "acquired" if acquired else "not acquired"}
             if acquired:
                 return policy
         return policy

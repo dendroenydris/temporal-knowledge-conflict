@@ -1,8 +1,9 @@
 module: src.reanalysis.holder_choice
+name: holder_choice
 stages: [analyse]
 inputs:
-  answers: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
-  answer_scores: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/scores.jsonl
+  answers: ${study_run:answers/planning_labels,${model.name}}/rows.jsonl
+  answer_scores: ${study_run:answers/planning_labels,${model.name}}/scores.jsonl
   holder_popularity: ${paths.data_dir}/metadata/holder-popularity.jsonl
   subject_views: ${paths.data_dir}/cohort/frame.csv
   timelines: ${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl
@@ -10,10 +11,22 @@ inputs:
   default: null
   structure: null
   census: null
+  choices: null
 structure: {columns: [side, wrong_distance, switch_distance, adjacent, default], B: 2000, seed: 20261013}
 census: {strata: [switch_distance, recognised, recognised_scored, recognised_upper, recognised_scored_unscored],
          B: 2000, seed: 20261014}
-B: 500
+B: 10000
+seed: 20261114
+fit_B: 500
+choice:
+  forms: [year_first, year_last]
+  witness_form: year_last
+  estimands:
+    - &choice {name: pooled_time_pick, value: column:time_predicted, arm: wrong_period, by: [model, stratum]}
+    - {<<: *choice, name: pooled_strength_pick, value: column:strongest}
+    - {<<: *choice, name: pooled_default_pick, value: column:default}
+    - {<<: *choice, name: pooled_one_year_away, value: column:one_year_away}
+    - {<<: *choice, name: pooled_uniform_pick, value: column:chance}
 census_B: 10000
 census_seed: 20261023
 seeds: {wrong: 20261030, default: 20261112}

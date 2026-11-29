@@ -9,7 +9,7 @@ from src.core import table
 from src.core.answer.contexts import choice_of, classify_note
 from src.core.answer.parse import toks
 from src.core.answer.resolve import display_names, load_names
-from src.core.outcomes import margin
+from src.core.outcomes import hit, margin
 from src.data.excluded_subjects import EXCLUDED_SUBJECTS
 from src.data.materials import load_materials
 from src.data.prompts import AnswerFormat, load_templates, relation_text
@@ -130,28 +130,35 @@ def two_record_jobs(e, templates):
 def two_record_estimates(rows, scores):
     """Contrast s(A) - s(B) by mismatch, repetition, position and dating, averaging the two name assignments."""
     base = rows.assign(ell=margin(rows, scores, "A", "B"))
-    cells = base.groupby(["model", "form", "unit", "stratum", "condition", "mismatch", "order", "copies", "dated_role"],
-                         dropna=False, sort=True).agg(mean=("ell", "mean"), count=("ell", "count"),
-                                                      assignments=("swap", "nunique")).reset_index()
+    keys = ["model", "form", "unit", "stratum"]
+    cells = base.groupby([*keys, "condition", "mismatch", "order", "copies", "dated_role"], dropna=False, sort=True
+                         ).agg(mean=("ell", "mean"), count=("ell", "count"), subject=("subject", "first"),
+                               assignments=("swap", "nunique")).reset_index()
     cells = cells[(cells["count"] == 2) & (cells["assignments"] == 2)]
-    values = []
-    for (model, form, unit, stratum), rs in cells.groupby(["model", "form", "unit", "stratum"]):
+    values, complete = [], []
+    for (model, form, unit, stratum), rs in cells.groupby(keys):
         core = {(r.mismatch, int(r.copies == 3), int(r.order == "AB")): r.mean
                 for r in rs.itertuples() if not pd.isna(r.mismatch)}
         contrasts = {}
         if all(key in core for key in product((0, 1), repeat=3)):
+            complete.append((model, form, unit, stratum))
             contrasts["time_match"] = sum((2 * d - 1) * v for (d, _, _), v in core.items()) / 4
             contrasts["repetition_when_both_cover"] = sum(core[0, 1, p] - core[0, 0, p] for p in (0, 1)) / 2
             contrasts["position_when_both_cover"] = sum(core[0, r, 1] - core[0, r, 0] for r in (0, 1)) / 2
             contrasts["mismatch_repeated_last"] = core[1, 1, 1]
+            contrasts["repetition_when_one_misses"] = sum(core[1, 1, p] - core[1, 0, p] for p in (0, 1)) / 2
+            contrasts["position_when_one_misses"] = sum(core[1, r, 1] - core[1, r, 0] for r in (0, 1)) / 2
         for name in ("dated_covers", "dated_misses"):
             subset = rs[rs["condition"] == name]
             if len(subset) == 4:
                 contrasts[name] = subset["mean"].mul(subset["dated_role"].map({"A": 1, "B": -1})).mean()
-        values.extend({"model": model, "form": form, "unit": unit, "subject": unit, "stratum": stratum,
+        values.extend({"model": model, "form": form, "unit": unit, "subject": rs.subject.iloc[0], "stratum": stratum,
                        "arm": arm, "value": value} for arm, value in contrasts.items())
     columns = ["model", "form", "unit", "subject", "stratum", "arm", "value"]
-    return pd.DataFrame(values, columns=columns), scores
+    eligible = pd.MultiIndex.from_frame(base[keys]).isin(complete)
+    choice = base[eligible & (base.mismatch == 1) & (base.copies == 3) & (base.order == "AB")]
+    generations = choice.assign(value=hit(choice, scores, "B"), arm="repeated_nonmatching_last_hit")
+    return pd.concat([pd.DataFrame(values, columns=columns), generations[columns]], ignore_index=True), scores
 
 
 def run(cfg, out):

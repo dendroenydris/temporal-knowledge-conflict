@@ -11,7 +11,6 @@ FAR = 4       # years from a tenure (or a handover) treated as far
 W = 5         # strict alpha and lift: reference years more than W years from the target year
 N_FOLDS = 5
 ALS_ITERATIONS = 30
-SKIP_YEAR_RANGE = range(1975, 2035)   # every year a strength may have to skip
 
 
 def tenure_distance(years, t: int) -> int:
@@ -90,10 +89,10 @@ class SupportFit:
     def bin_index(self, b) -> int:
         return self._bidx[b]
 
-    def time_independent_support(self, key, exclude_year=None, window=0, skip_years=()) -> float | None:
+    def time_independent_support(self, key, exclude_year=None, window=0, *, far=FAR) -> float | None:
         """Mean out-of-fold residual over eligible reference years, requiring at least two."""
         vals = [r for y, d, r in self._per_holder.get(key, ())
-                if d != 0 and y not in skip_years and (exclude_year is None or abs(y - exclude_year) > window)]
+                if abs(d) >= far and (exclude_year is None or abs(y - exclude_year) > window)]
         return float(np.mean(vals)) if len(vals) >= 2 else None
 
     def kernel_at(self, history, holder, year, fold) -> float:
@@ -113,15 +112,21 @@ class LiftPanel:
                   for y, st in years.items()}
         self.excluded = {y: set(st.get("G") or []) | set(st.get("endorsed") or []) for y, st in years.items()}
 
-    def lift(self, q, T, *, score_ref=None, pair=()) -> float | None:
+    def relative_level(self, q, y, scores):
+        """Holder score relative to far, unendorsed bystanders at the same prompt."""
+        others = [v for b, v in scores.items() if b in self.dist and b != q and b not in self.excluded[y]
+                  and v is not None and abs(self.dist[b][y]) >= self.far]
+        return scores[q] - np.mean(others) if others and scores.get(q) is not None else None
+
+    def lift(self, q, T, *, score_ref=None, pair=(), score_at=None) -> float | None:
         """Average the lift across eligible reference years, sharing bystanders for paired holders."""
-        terms = self.lift_terms(q, T, score_ref=score_ref, pair=pair)
+        terms = self.lift_terms(q, T, score_ref=score_ref, pair=pair, score_at=score_at)
         return float(np.mean([v for _, v in terms])) if terms else None
 
-    def lift_terms(self, q, T, *, score_ref=None, pair=()) -> list[tuple[int, float]] | None:
+    def lift_terms(self, q, T, *, score_ref=None, pair=(), score_at=None) -> list[tuple[int, float]] | None:
         """Per-reference-year lift after subtracting bystander means in both prompts."""
         dist, far = self.dist, self.far
-        ST = self.S
+        ST = self.S if score_at is None else score_at
         SR = score_ref if score_ref is not None else ST
         if T not in ST or q not in ST[T]:
             return None
@@ -183,7 +188,7 @@ class StatePredictors:
         self.fit, self.far, self.window = fit, far, window
         self.panels = {key: LiftPanel(ys, fit.valid.get(key[0], {}), far=far, window=window)
                        for key, ys in fit.states.items()}
-        self._terms, self._skip = {}, {}
+        self._terms = {}
 
     def lift_terms(self, h, t, q, y):
         key = h, t, q, y
@@ -191,32 +196,20 @@ class StatePredictors:
             self._terms[key] = self.panels[h, t].lift_terms(q, y)
         return self._terms[key]
 
-    def skip_years(self, h, q) -> set:
-        """The years the floored strength of q leaves out."""
-        if (h, q) not in self._skip:
-            tenure = self.fit.valid[h][q]
-            self._skip[(h, q)] = {y for y in SKIP_YEAR_RANGE if abs(tenure_distance(tenure, y)) < self.far}
-        return self._skip[(h, q)]
-
-    def time_specific(self, h, t, g, T) -> tuple[float | None, float | None, int]:
-        """(ts, ts_orig, number of years in ts)."""
+    def time_specific(self, h, t, g, T) -> float | None:
+        """Mean lift of g over its other years, from years and reference years more than the window from T."""
         ys, window = self.fit.states[(h, t)], self.window
-        vals, unrestricted = [], []
-        for y in (y for y, s2 in ys.items() if s2["G"] == [g] and y != T and abs(y - T) > window):
-            tm = self.lift_terms(h, t, g, y)
-            if not tm:
-                continue
-            kept = [v for z, v in tm if abs(z - T) > window]
+        vals = []
+        for y in (y for y, s2 in ys.items() if s2["G"] == [g] and abs(y - T) > window):
+            kept = [v for z, v in self.lift_terms(h, t, g, y) or () if abs(z - T) > window]
             if kept:
                 vals.append(float(np.mean(kept)))
-            unrestricted.append(float(np.mean([v for _, v in tm])))
-        return (float(np.mean(vals)) if vals else None,
-                float(np.mean(unrestricted)) if unrestricted else None, len(vals))
+        return float(np.mean(vals)) if vals else None
 
     def gap(self, h, t, g, T, cands) -> float | None:
         """Gold strength minus its strongest rival, excluding years near each holder's tenure."""
         a = {q: self.fit.time_independent_support((h, t, q), exclude_year=T, window=self.window,
-                                                  skip_years=self.skip_years(h, q)) for q in cands}
+                                                  far=self.far) for q in cands}
         rivals = [a[q] for q in cands if q != g and a[q] is not None]
         return a[g] - max(rivals) if a[g] is not None and rivals else None
 

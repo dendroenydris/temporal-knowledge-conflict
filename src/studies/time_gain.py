@@ -12,7 +12,7 @@ import torch
 from omegaconf import DictConfig, OmegaConf
 
 from src.core import table
-from src.core.stats import _interval, paired_units, select, statistic, to_resampled
+from src.core.stats import percentile_interval, paired_units, select, statistic, to_resampled
 from src.methods import controls
 from src.studies.time_helpers import layer_map
 from src.study import units as su
@@ -251,7 +251,7 @@ def gain_contrast(rows, scores, e, cell, B, seed):
     counts = np.random.default_rng(e.params["union_seed"]).multinomial(n, np.full(n, 1 / n), size=B)
     denom = counts @ vals.notna().to_numpy()
     keep = denom > 0
-    lo, hi = _interval((counts @ vals.fillna(0).to_numpy(float))[keep] / denom[keep])
+    lo, hi = percentile_interval((counts @ vals.fillna(0).to_numpy(float))[keep] / denom[keep])
     units = [{"estimand": e.name, "by": cell, "unit": u, "value": float(v)} for u, v in per.items()]
     return float(per.mean()), lo, hi, len(per), nr, missing, units
 

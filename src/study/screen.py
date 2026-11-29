@@ -47,14 +47,20 @@ def screen_confirm(model, screens: list[Screen], confirm: Callable[[dict], Study
     sel: dict[str, Selection] = {}
     for s in screens:
         d, saved = out / s.name, out / s.name / "selection.json"
+        rule = s.rule or s.select.__name__
         if saved.exists():
-            sel[s.name] = Selection.load(saved)
+            previous = Selection.load(saved)
+            if (previous.name != s.name or previous.rule != rule
+                    or json.dumps(previous.params, sort_keys=True) != json.dumps(s.params, sort_keys=True)):
+                raise ValueError(f"{saved} was saved for a different screen name, rule or parameters; "
+                                 "use a new output directory")
+            sel[s.name] = previous
         else:
             run_study(model, s.study(sel), d, run)
             rows, scores = table.read(d / "rows.jsonl", "rows"), table.read(d / "scores.jsonl", "scores")
             est = pd.DataFrame(estimate(rows, scores, list(s.estimands), B=B, seed=seed, run=run)[0]) if s.estimands else None
             chosen, passed = s.select(rows, scores, est)
-            sel[s.name] = Selection(s.name, s.rule or s.select.__name__, chosen, dict(s.params), bool(passed))
+            sel[s.name] = Selection(s.name, rule, chosen, dict(s.params), bool(passed))
             sel[s.name].save(saved)
         if not sel[s.name].passed:
             return sel

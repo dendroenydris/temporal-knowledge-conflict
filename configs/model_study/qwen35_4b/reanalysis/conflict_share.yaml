@@ -1,0 +1,2 @@
+inputs:
+  interventions: ["${study_run:time_write/scan,${model.name}}/rows.jsonl"]

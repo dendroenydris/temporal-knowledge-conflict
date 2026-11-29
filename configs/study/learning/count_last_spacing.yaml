@@ -24,7 +24,7 @@ templates:
 B: 10000
 seed: 20261121
 estimands:
-  # valid-year accuracy (CL:102): last x period, count x period, spacing
+  # valid-year accuracy: last x period, count x period, spacing
   - {name: last_x_period, value: hit:gold, statistic: did, unit: block,
      arm: [{last: B, period: 1, form: valid_time}, {last: B, period: 0, form: valid_time}],
      against: [{last: A, period: 1, form: valid_time}, {last: A, period: 0, form: valid_time}]}
@@ -33,7 +33,7 @@ estimands:
      against: [{count_a: 2, period: 0, form: valid_time}, {count_a: 2, period: 1, form: valid_time}]}
   - {name: spacing, value: hit:gold, statistic: difference, unit: block,
      arm: {spacing: dispersed, form: valid_time}, against: {spacing: compact, form: valid_time}}
-  # strength difference D = margin(A over B) averaged over both periods (RC:80, RC:81, RS:140: cell form = valid_time)
+  # strength difference D = margin(A over B) averaged over both periods (cell form = valid_time)
   - {name: last_exposure_effect, value: {margin: [A, B]}, statistic: difference, unit: block, by: [form],
      arm: {last: A, form: [valid_time, record]}, against: {last: B}}
   - {name: exposure_count_effect, value: {margin: [A, B]}, statistic: difference, unit: block, by: [form],
@@ -41,14 +41,33 @@ estimands:
   - {name: count_last_interaction, value: {margin: [A, B]}, statistic: did, unit: block, by: [form],
      arm: [{count_a: 6, last: A, form: [valid_time, record]}, {count_a: 2, last: A, form: [valid_time, record]}],
      against: [{count_a: 6, last: B}, {count_a: 2, last: B}]}
-  # time-conditioned separation S = M_A + M_B (RS:140)
+  # time-conditioned separation S = M_A + M_B
   - {name: separation_last, value: separation, statistic: difference, unit: block, by: [form],
      arm: {last: A, form: [valid_time, record]}, against: {last: B}}
   - {name: separation_count, value: separation, statistic: difference, unit: block, by: [form],
      arm: {count_a: 6, form: [valid_time, record]}, against: {count_a: 2}}
   - {name: separation, value: separation, unit: block, by: [form], arm: {spacing: [compact, dispersed], form: [valid_time, record]}}
-  # undated question (CL:110): share naming B by last block, share naming A by count
+  # undated question: share naming B by last block, share naming A by count
   - {name: undated_last_effect, value: hit:B, statistic: difference, unit: block,
      arm: {last: B, form: undated}, against: {last: A, form: undated}}
   - {name: undated_count_effect, value: hit:A, statistic: difference, unit: block,
      arm: {count_a: 6, form: undated}, against: {count_a: 2, form: undated}}
+  - &figure_cell {name: strength_by_count_last, value: {margin: [A, B]}, unit: block, by: [count_a, last],
+     arm: {form: valid_time, count_a: [2, 4, 6]}}
+  - {<<: *figure_cell, name: separation_by_count_last, value: separation}
+  - &figure_effect {name: strength_last, value: {margin: [A, B]}, statistic: difference, unit: block,
+     arm: {last: A, form: valid_time}, against: {last: B, form: valid_time}}
+  - {<<: *figure_effect, name: strength_count, arm: {count_a: 6, form: valid_time},
+     against: {count_a: 2, form: valid_time}}
+  - {<<: *figure_effect, name: strength_count_last_interaction, statistic: did,
+     arm: [{count_a: 6, last: A, form: valid_time}, {count_a: 2, last: A, form: valid_time}],
+     against: [{count_a: 6, last: B, form: valid_time}, {count_a: 2, last: B, form: valid_time}]}
+  - {<<: *figure_effect, name: strength_spacing, arm: {spacing: dispersed, form: valid_time},
+     against: {spacing: compact, form: valid_time}}
+  - {<<: *figure_effect, name: time_separation_last, value: separation}
+  - {<<: *figure_effect, name: time_separation_count, value: separation,
+     arm: {count_a: 6, form: valid_time}, against: {count_a: 2, form: valid_time}}
+  - {name: balanced_undated_B_minus_A, value: [hit:B, hit:A], statistic: did, unit: block,
+     arm: {form: undated, count_a: [2, 4, 6]}}
+  - {name: last_effect_by_chronology_question, value: hit:B, statistic: difference, unit: block, by: [form],
+     arm: {last: B, form: [chronology_first, chronology_last]}, against: {last: A},}

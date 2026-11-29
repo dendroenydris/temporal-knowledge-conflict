@@ -1,14 +1,14 @@
 # Other answer formats on the wrong-period cells of the planning pass against matched correct cells (four tiers of
 # matching; the first tier a cell has is its control). D(T): at the asked time, the verification log-odds (Yes - No)
-# of the answered holder minus that of the applicable holder (CL:21: on wrong-period cells, and wrong-period minus
-# matched control). The probe plan (verification with and without the question, forced choice in both orders, start
-# and stop years) is the wrong_period_audit planner's. Run: python -m src.run study=answers/wrong_period_audit model=<model>
+# of the answered holder minus that of the applicable holder, on wrong-period cells and relative to their matched
+# controls. Probes cover verification with and without the question, forced choice in both orders, and start and stop years.
+# Run: python -m src.run study=answers/wrong_period_audit model=<model>
 module: src.studies.answer_formats
 name: wrong_period_audit
 stages: [audit, estimate]
 
 inputs:
-  known: "${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl"
+  known: "${study_run:answers/planning_labels,${model.name}}/rows.jsonl"
   rows: null                       # estimate: rows of another run (default: this run's)
   materials:
     sample: ${paths.data_dir}/materials/sample

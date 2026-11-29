@@ -6,11 +6,13 @@ defaults:
   - model: llama3_8b
   - data: null
   - study: null
+  - _self_  # one_unit overrides the default bootstrap draw count
   - size: full
   - optional model_study@study: ${model}/${study}   # configs/model_study/<model>/<type>/<name>.yaml
   - optional size_study@study: ${size}/${study}   # configs/size_study/<size>/<type>/<name>.yaml
-  - _self_
   - override hydra/job_logging: stdout
+
+primary_bootstrap: {B: 10000, seed: 20261114}
 
 # The run directory, manifest and resolved config are written by src.run; Hydra writes nothing.
 hydra:

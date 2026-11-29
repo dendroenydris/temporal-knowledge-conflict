@@ -5,7 +5,7 @@ module: src.studies.answer_followups
 name: subject_swap
 stages: [subject_swap]
 inputs:
-  known: "${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl"
+  known: "${study_run:answers/planning_labels,${model.name}}/rows.jsonl"
   support: ${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl
   layer1: ${study.inputs.support}       # question surfaces of histories outside the materials
   materials: ["${paths.data_dir}/rebound/sample", "${paths.data_dir}/rebound/census_remainder"]

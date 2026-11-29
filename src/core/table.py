@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.utils.formats import dumps
+from src.utils.formats import dumps, read_jsonl
 
 S, I, F, B, D, L = str, int, float, bool, dict, list    # D: a JSON object, L: a JSON list
 
@@ -48,10 +48,41 @@ def check(records: list[dict], table: str, extra: dict | None = None) -> None:
 
 def append(path: Path, records: list[dict], table: str, extra: dict | None = None) -> None:
     check(records, table, extra)
+    _append(path, records)
+
+
+def _append(path: Path, records: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a") as f:
         for r in records:
             f.write(json.dumps(r) + "\n")
+
+
+def append_unit(rows_path: Path, scores_path: Path, rows: list[dict], scores: list[dict],
+                extra: dict | None = None) -> None:
+    """Append both tables, recording where to roll back if the process stops."""
+    check(rows, "rows", extra)
+    check(scores, "scores")
+    pending = rows_path.with_suffix(".pending")
+    pending.parent.mkdir(parents=True, exist_ok=True)
+    temp = pending.with_suffix(".pending.tmp")
+    temp.write_text(json.dumps([p.stat().st_size if p.exists() else 0 for p in (rows_path, scores_path)]))
+    temp.replace(pending)
+    _append(scores_path, scores)
+    _append(rows_path, rows)
+    pending.unlink()
+
+
+def recover_unit(rows_path: Path, scores_path: Path) -> None:
+    """Discard either table's partial append before reading completed units."""
+    pending = rows_path.with_suffix(".pending")
+    if pending.exists():
+        row_size, score_size = json.loads(pending.read_text())
+        for path, size in ((rows_path, row_size), (scores_path, score_size)):
+            if path.exists():
+                with path.open("r+b") as f:
+                    f.truncate(size)
+        pending.unlink()
 
 
 def write(path: Path, records: list[dict], table: str, extra: dict | None = None) -> None:
@@ -61,8 +92,12 @@ def write(path: Path, records: list[dict], table: str, extra: dict | None = None
 
 def read(path: Path, table: str, extra: dict | None = None) -> pd.DataFrame:
     """The table with every schema and `extra` column present (absent ones as None); integer columns keep integers."""
-    p = Path(path)
-    recs = [json.loads(line) for line in p.read_text().splitlines() if line.strip()] if p.exists() else []
+    recs = read_jsonl(path, missing_ok=True)
+    if table == "rows":
+        for r in recs:
+            # Earlier census runs could endorse a name in a truncated generation.
+            if r.get("presentation_class") is not None and "truncated" in (r.get("answer_form"), r.get("category")):
+                r.update(presentation_class="technical", technical=True, endorsed=[])
     df = pd.DataFrame.from_records(recs)
     schema = {**SCHEMAS[table], **(extra or {})}
     for c in schema:
@@ -71,7 +106,8 @@ def read(path: Path, table: str, extra: dict | None = None) -> pd.DataFrame:
     df = df.astype(object).where(df.notna(), None)
     for c, t in schema.items():
         if t is I and df[c].map(lambda v: isinstance(v, float)).any():
-            df[c] = pd.Series([int(v) if isinstance(v, float) else v for v in df[c]], index=df.index, dtype=object)
+            # pandas may already have rounded large seeds in an integer column with missing values.
+            df[c] = pd.Series([None if pd.isna(r.get(c)) else int(r[c]) for r in recs], index=df.index, dtype=object)
     return df
 
 

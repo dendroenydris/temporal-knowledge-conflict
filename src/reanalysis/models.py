@@ -6,8 +6,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from src.core.stats import clustered_auroc_draws, unit_bootstrap
-from src.reanalysis.tables import estimate
+from src.core.stats import clustered_auroc_draws, estimate_row, percentile_interval, unit_bootstrap
 
 
 def subject_splits(subject, *, repeats, folds, seed):
@@ -57,17 +56,14 @@ def interval(samples):
     return samples[0], *percentile_interval(samples[1:])
 
 
-def percentile_interval(draws):
-    defined = draws[np.isfinite(draws)]
-    return tuple(np.quantile(defined, [.025, .975])) if defined.size else (None, None)
-
-
 def subject_mean(name, by, values, *, n_rows, B, seed, statistic="mean"):
     stat = unit_bootstrap(values, np.random.default_rng(seed), B=B)
-    return estimate(name, by, statistic, stat["est"], (stat["lo"], stat["hi"]), n_units=stat["n"], n_rows=n_rows)
+    return estimate_row(name, by, statistic, stat["est"], (stat["lo"], stat["hi"]), n_units=stat["n"], n_rows=n_rows)
 
 
 def binary_cv_scores(X, y, subjects, *, B, seed, repeats, folds):
+    if np.unique(y).size < 2:
+        return np.full(B + 1, np.nan), []
     scores = [p[:, 1] for _, p in grouped_scores(X, y, subjects, repeats=repeats, folds=folds, seed=seed + 1)]
     return auc_samples(scores, y, subjects, B=B, seed=seed), scores
 
@@ -92,4 +88,16 @@ def random_intercept(X, y, subject):
         return -logsumexp(np.asarray(values) + log_weight[:, None], axis=0).sum()
 
     result = minimize(loss, np.zeros(X.shape[1] + 1), method="L-BFGS-B", options={"maxiter": 500})
-    return result.x[1:-1] if result.success else np.full(X.shape[1] - 1, np.nan)
+    empty = np.full(X.shape[1] - 1, np.nan)
+    if not result.success:
+        return empty, empty
+    x = result.x
+    h = 1e-3
+    steps = np.eye(len(x)) * h
+    H = np.array([[(loss(x + a + b) - loss(x + a - b) - loss(x - a + b) + loss(x - a - b)) / (4 * h * h)
+                   for b in steps] for a in steps])
+    try:
+        variance = np.diag(np.linalg.inv(H))[1:-1]
+    except np.linalg.LinAlgError:
+        return x[1:-1], empty
+    return x[1:-1], np.sqrt(np.where(variance >= 0, variance, np.nan))

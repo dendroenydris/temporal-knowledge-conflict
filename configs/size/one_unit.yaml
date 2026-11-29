@@ -2,3 +2,7 @@
 # Every stage of every study on one unit (configs/size_study/one_unit/<type>/<name>.yaml): a check that the code
 # runs end to end, not a measurement.
 require_study_units: true
+primary_bootstrap: {B: 16}
+paths:
+  output_dir: ${under_root:${oc.env:TKC_OUTPUT_DIR,outputs/one_unit}}
+  year_scan_example: ${paths.root}/configs/examples/year_scan/${model.name}

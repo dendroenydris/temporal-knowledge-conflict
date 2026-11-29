@@ -4,7 +4,6 @@ from pathlib import Path
 from omegaconf import OmegaConf
 
 from src.core import table
-from src.core.stats import estimate_row as estimate
 
 
 def read(path, kind="rows"):

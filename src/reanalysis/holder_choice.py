@@ -1,5 +1,5 @@
 """Dated wrong-holder and undated default-holder choice sets."""
-from collections import Counter
+from collections import Counter, defaultdict
 from math import log1p
 from pathlib import Path
 
@@ -12,17 +12,64 @@ from sklearn.preprocessing import StandardScaler
 
 from src.core import table
 from src.reanalysis.answer_inputs import AnswerInputs
-from src.reanalysis.value_support import FAR, W, tenure_distance
+from src.reanalysis.value_support import FAR, W, SupportFit, tenure_distance
 from src.reanalysis.context_support import rates, summarize, weights
-from src.reanalysis.models import percentile_interval, subject_splits
-from src.reanalysis.tables import cells, estimate, read, write
-from src.core.stats import bootstrap_ci, percentile_boot
+from src.reanalysis.models import subject_splits
+from src.reanalysis.tables import cells, config, read, write
+from src.core.stats import (
+    bootstrap_ci,
+    estimate as configured_estimates,
+    estimate_row,
+    percentile_boot,
+    percentile_interval,
+)
+from src.study.runner import run_info
 from src.utils.formats import read_jsonl
 
 CHOICE = dict(nearest=bool, adjacent=bool, strongest=bool, default=bool, chosen=bool,
               log1p_distance=float, log1p_pageviews=float, tenure_years=int, is_latest_holder=bool,
               statement_mentions=float, log1p_page_length=float, alpha=float, ts_recent=float,
               longest=bool, unlinked=bool, alpha_missing=bool, ts_missing=bool, pageviews=float, domain=str)
+
+
+CHOICE_SUMMARY = {"one_year_away": bool, "time_predicted": bool, "strongest": bool, "default": bool,
+                  "competitors": int, "chance": float}
+
+
+def named_value_rows(answers, fit, model, forms, witness_form):
+    """One row per wrong-period answer with a scoreable singleton valid value and competitor set."""
+    eligible, known = [], set()
+    for (h, form), years in fit.states.items():
+        if form not in forms:
+            continue
+        periods = fit.valid.get(h, {})
+        for year, st in years.items():
+            if len(st["G"]) != 1 or st["cls"] not in ("correct", "wrong_period") or len(st["endorsed"]) != 1:
+                continue
+            gold, named = st["G"][0], st["endorsed"][0]
+            strengths = {q: v for q in st["scores"] if q in periods and periods[q]
+                         and (v := fit.time_independent_support((h, form, q), exclude_year=year, window=W)) is not None}
+            if gold not in strengths or len(strengths) < 2:
+                continue
+            others = {q: v for q, v in strengths.items() if q != gold}
+            if st["cls"] == "correct" and form == witness_form and gold == named:
+                known.add((h, gold))
+            elif st["cls"] == "wrong_period" and named != gold and named in periods:
+                if distance := abs(tenure_distance(periods[named], year)):
+                    eligible.append((h, form, year, gold, named, distance, others))
+    for h, form, year, gold, named, distance, others in eligible:
+        subject, periods = fit.subject[h], fit.valid[h]
+        fold = fit.fold_of[subject]
+        time_pick = max(others, key=lambda q: (fit.kernel_at(h, q, year, fold), -abs(tenure_distance(periods[q], year))))
+        d = answers.undated.get((model, h), {})
+        default = d.get("identity") if not d.get("missing") else None
+        row = answers.dated[model, h, form][year]
+        yield dict(study="reanalysis", config="holder_choice", model=model, unit=row["unit"], subject=subject, history=h,
+                   arm="wrong_period", role="native", form=form, time=year, identity=named, labels={"gold": gold},
+                   stratum="known" if (h, gold) in known else "not_elicited", one_year_away=distance == 1,
+                   time_predicted=named == time_pick, strongest=named == max(others, key=others.get),
+                   default=named == default if default in periods and default != gold else None,
+                   competitors=len(others), chance=1.0 / len(others))
 
 
 def fit_choice(X, available, chosen, W, ridge, start=None):
@@ -77,6 +124,7 @@ def conditional(rows, predictors, *, B, seed, ridge, standardized=False, cross_v
                 ties = u >= u.max(axis=1, keepdims=True) - 1e-12
                 hits[test] += ties[np.arange(test.sum()), chosen[test]] / ties.sum(axis=1) / 5
         results.append(("cv_top1", "choice_accuracy", rates(hits, W)))
+        results.append(("cv_uniform", "choice_accuracy", rates(1 / mask.sum(1), W)))
         first = fit_choice(X[:, :, :1], mask, index, W[0], ridge)[0]
         u0 = np.where(mask, X[:, :, 0] * np.sign(first), -np.inf)
         ties0 = u0 >= u0.max(axis=1, keepdims=True) - 1e-12
@@ -106,11 +154,12 @@ def census_preference(rows, by, *, B, seed):
     for name, field in (("latest", "is_latest_holder"), ("longest", "longest")):
         records[name] = chosen[field]
         records[f"{name}_excess"] = records[name] - records[f"{name}_chance"]
-    for name in ("latest", "latest_excess", "longest", "longest_excess", "unlinked"):
+    records["not_historical"] = 1 - records["historical"].astype(float)
+    for name in ("latest", "latest_excess", "longest", "longest_excess", "unlinked", "not_historical"):
         eligible = records[name].dropna()
         subjects = eligible.groupby(["subject", "history"]).mean().groupby("subject").mean()
         r = bootstrap_ci(subjects.to_numpy(float), B=B, seed=seed)
-        yield estimate(f"census/{name}", by, "subject_mean", r["estimate"], r["ci"],
+        yield estimate_row(f"census/{name}", by, "subject_mean", r["estimate"], r["ci"],
                        n_units=len(subjects), n_rows=len(eligible))
     if "pageviews" in rows and rows.pageviews.notna().any():
         records["pageviews"] = groups["pageviews"].first()
@@ -127,7 +176,7 @@ def census_preference(rows, by, *, B, seed):
                 return (a @ b) / den if den else np.nan
 
             point, lo, hi, _ = percentile_boot(np.arange(len(x)), B, seed, stat=rho)
-            yield estimate("census/spearman_pageviews_latest", by, "spearman", point, (lo, hi),
+            yield estimate_row("census/spearman_pageviews_latest", by, "spearman", point, (lo, hi),
                            n_units=len(x), n_rows=int(records.pageviews.notna().sum()))
 
 
@@ -144,7 +193,7 @@ def reference_agreement(rows, model, *, B, seed):
             pair = ans[[base, against]].dropna()
             matches = pair[base].eq(pair[against]).astype(float).groupby("subject").mean()
             r = bootstrap_ci(matches.to_numpy(), B=B, seed=seed)
-            yield estimate("reference_forms/both_resolved_agreement",
+            yield estimate_row("reference_forms/both_resolved_agreement",
                            dict(model=model, form=base, against=against), "subject_mean",
                            r["estimate"], r["ci"], n_units=r["n"], n_rows=len(pair))
 
@@ -179,7 +228,7 @@ def census(rows, strata, *, B, seed):
             den = W @ x
             draws = np.divide(W @ y, den, out=np.full(len(W), np.nan), where=den > 0)
             cell = by if column is None else dict(by, stratum=column, level=level)
-            yield estimate("census/wrong_period", cell, "subject_ratio", draws[0],
+            yield estimate_row("census/wrong_period", cell, "subject_ratio", draws[0],
                          percentile_interval(draws[1:]), n_units=int((x > 0).sum()),
                          n_rows=int(inside.sum()), unit="subject")
 
@@ -188,7 +237,7 @@ def distance_bin(distance):
     return "unknown" if distance is None else str(distance) if distance <= 1 else "2-4" if distance <= 4 else ">=5"
 
 
-def choice_inputs(answers, inputs):
+def choice_inputs(answers, inputs, choice):
     """Candidate choices and the history-wide wrong-period census."""
     popularity = {r["qid"]: r for r in read_jsonl(inputs.holder_popularity)} if inputs.holder_popularity else {}
     views = {}
@@ -197,16 +246,25 @@ def choice_inputs(answers, inputs):
         views = dict(zip(rows["subject_id"], rows["median_daily_views_2022"]))
     mentions = Counter()
     seen = set()
+    tenures = defaultdict(lambda: defaultdict(set))
     if inputs.timelines:
         for timeline in read_jsonl(inputs.timelines):
+            history = "layer1:" + timeline["fact_id"]
+            for state in timeline["states"]:
+                for holder in state["object_qids"]:
+                    tenures[history][holder].add(state["year"])
             for statement in timeline["statements"]:
                 key = statement["statement_id"]
                 if key not in seen:
                     seen.add(key)
                     mentions[statement["object_qid"]] += 1
-    wrong, default, structures, census_rows = [], [], [], []
+    wrong, default, structures, census_rows, named_values = [], [], [], [], []
     for model in sorted({m for m, _ in answers.subject}):
         pred = answers.predictors(model, far=FAR, window=W)
+        if pred:
+            # This comparison fits the time kernel on complete recorded tenures, including unasked years.
+            fit = SupportFit(pred.fit.states, tenures, pred.fit.subject) if tenures else pred.fit
+            named_values.extend(named_value_rows(answers, fit, model, choice.forms, choice.witness_form))
         for (m, history, form), years in answers.dated.items():
             if m != model:
                 continue
@@ -285,7 +343,7 @@ def choice_inputs(answers, inputs):
             forms = [f for h, f in pred.fit.states if h == history] if pred else []
             for q, held in periods.items():
                 alpha = [v for f in forms if (v := pred.fit.time_independent_support(
-                    (history, f, q), skip_years=pred.skip_years(history, q))) is not None]
+                    (history, f, q), far=pred.far)) is not None]
                 recent = [v for f in forms for y in (2021, 2022, 2023, 2024)
                           for _, v in pred.lift_terms(history, f, q, y) or []]
                 cand = dict(row, identity=q, chosen=q == row["identity"], is_latest_holder=max(held) == latest,
@@ -298,15 +356,23 @@ def choice_inputs(answers, inputs):
                                     pageviews=views.get(row["subject"]), unlinked=row.get("category") == "unresolved_identity"
                                     and row.get("tier") != "ambiguous" and (not ids or ids[0] not in periods)))
     return {name: pd.DataFrame(records) for name, records in
-            zip(("wrong", "default", "structure", "census"), (wrong, default, structures, census_rows))}
+            zip(("wrong", "default", "structure", "census", "choices"), (wrong, default, structures, census_rows, named_values))}
 
 
 def analyse(cfg, out):
     a = cfg.study
-    result = []
+    result, units = [], []
     paths = a.inputs
-    raw = {} if any(paths[key] for key in ("wrong", "default", "structure", "census")) else choice_inputs(
-        AnswerInputs(paths.answers, paths.answer_scores), paths)
+    raw = {} if any(paths[key] for key in ("wrong", "default", "structure", "census", "choices")) else choice_inputs(
+        AnswerInputs(paths.answers, paths.answer_scores), paths, a.choice)
+    selected = read(paths.choices) if paths.choices else raw.get("choices")
+    if selected is not None and not selected.empty:
+        columns = [k for k in (*table.ROWS, *CHOICE_SUMMARY) if k in selected]
+        table.write(out / "choice_rows.jsonl", selected[columns].astype(object).where(selected[columns].notna(), None)
+                    .to_dict("records"), "rows", CHOICE_SUMMARY)
+        est, units = configured_estimates(selected, None, config(a.choice.estimands), B=int(a.B), seed=int(a.seed),
+                                           run=run_info(cfg))
+        result.extend(est)
     for key, fn in (("structure", structure), ("census", census)):
         data = read(paths[key]) if paths[key] else raw.get(key)
         if data is not None and not data.empty:
@@ -337,7 +403,7 @@ def analyse(cfg, out):
             if kind == "default":
                 rows["tenure_years"] = np.log(rows.tenure_years.astype(float))
             specs = a.models[kind]
-            args = dict(B=a.B, seed=a.seeds[kind])
+            args = dict(B=a.fit_B, seed=a.seeds[kind])
             for name, options in specs.items():
                 selected = rows
                 if options.get("common"):
@@ -360,7 +426,7 @@ def analyse(cfg, out):
                 for stratum, selected in rows.groupby("stratum"):
                     for name, statistic, values, samples in describe(selected, a.descriptive[kind], **args):
                         result.append(summarize(f"{kind}/{name}", dict(by, stratum=stratum), statistic, values, samples))
-    write(out, result)
+    write(out, result, units=units)
 
 
 STAGES = {"analyse": analyse}

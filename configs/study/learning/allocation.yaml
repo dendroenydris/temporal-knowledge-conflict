@@ -37,8 +37,8 @@ templates:
 B: 10000
 seed: 20261121
 estimands:
-  # focal accuracy, H minus B: trained years at the endpoint (CL:97), untrained years at the stop dose (RS:36, CL:98)
-  # and by stop dose (CL:98: stop_dose = 784)
+  # focal accuracy, H minus B: trained years at the endpoint, untrained years at the stop dose
+  # (also grouped by stop dose)
   - {name: seen_accuracy, value: hit:gold, unit: block, by: [corpus], arm: {dose: endpoint, form: seen, stratum: F}}
   - {name: seen_H_minus_B, value: hit:gold, statistic: difference, unit: block,
      arm: {corpus: H, dose: endpoint, form: seen, stratum: F}, against: {corpus: B, dose: endpoint, form: seen, stratum: F}}
@@ -48,7 +48,7 @@ estimands:
   - {name: unseen_H_minus_B_by_stop, value: hit:gold, statistic: difference, unit: block, by: [stop_dose],
      arm: {corpus: H, dose: stop, form: unseen, stratum: F, continued: true},
      against: {corpus: B, dose: stop, form: unseen, stratum: F, continued: true}}
-  # undated preference at the stop dose (CL:110): on the two most presented holders (latest valid, earliest), the
+  # undated preference at the stop dose: on the two most presented holders (latest valid, earliest), the
   # last-trained holder when it is neither, latest valid minus earliest
   - {name: on_frequency_tie_pair, value: {hit_any: [latest, earliest]}, unit: block, by: [corpus],
      arm: {form: undated, corpus: [B, U]}}
@@ -56,3 +56,8 @@ estimands:
      arm: {form: undated, corpus: [B, U], lt_relation: other}}
   - {name: latest_minus_earliest, value: [hit:latest, hit:earliest], statistic: did, unit: block, by: [corpus],
      arm: {form: undated, corpus: [B, U]}}
+  - {name: unseen_stop_accuracy, value: hit:gold, unit: block, by: [corpus],
+     arm: {corpus: [B, H, U], dose: stop, form: unseen, stratum: F, continued: true}}
+  - {name: unseen_U_minus_H, value: hit:gold, statistic: difference, unit: block,
+     arm: {corpus: U, dose: stop, form: unseen, stratum: F, continued: true},
+     against: {corpus: H, dose: stop, form: unseen, stratum: F, continued: true}}

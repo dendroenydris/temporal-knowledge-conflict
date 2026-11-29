@@ -5,10 +5,10 @@ from scipy.special import expit
 from sklearn.linear_model import LogisticRegression
 
 from src.core.table import score_bank
+from src.core.stats import estimate_row, percentile_interval
 from src.reanalysis.answer_inputs import AnswerInputs
-from src.reanalysis.models import percentile_interval
 from src.reanalysis.value_support import FAR, W, tenure_distance
-from src.reanalysis.tables import cells, estimate, read, write
+from src.reanalysis.tables import cells, read, write
 
 
 def subject_resamples(subjects, B, rng):
@@ -33,7 +33,7 @@ def logit(X, y, weight, ridge):
 
 
 def summarize(name, by, statistic, values, rows, **extra):
-    return estimate(name, by, statistic, values[0], percentile_interval(np.asarray(values[1:], float)),
+    return estimate_row(name, by, statistic, values[0], percentile_interval(np.asarray(values[1:], float)),
                     n_units=rows.subject.nunique(), n_rows=len(rows), unit="subject", **extra)
 
 
@@ -42,11 +42,19 @@ def rates(Y, W):
     return np.divide(W @ Y, den, out=np.full(len(W), np.nan), where=den > 0)
 
 
-def adoption(rows, arms, *, B, seed, ridge, bandwidths):
+def terciles(values):
+    return np.searchsorted(np.quantile(values, [1 / 3, 2 / 3]), values)
+
+
+def adoption(rows, arms, *, B, seed, ridge, bandwidths, curve):
     out = []
     data = rows.dropna(subset=["adoption", "native_correct", "undated_margin", "margin"])
     data = data[data.arm.isin(arms)]
     pooled = data.assign(input_form=data.form, form="pooled")
+    grid = []
+    if not data.empty and curve:
+        x_all = rows.drop_duplicates(["model", "form", "unit"]).margin.dropna().to_numpy(float)
+        grid = np.linspace(*np.percentile(x_all, curve["percentiles"]), curve["points"])
     for by, group in cells(pd.concat([data.assign(input_form=data.form), pooled]), ("model", "form", "arm")):
         forms = sorted(group.input_form.unique())
         masks = [group.input_form.to_numpy() == f for f in forms]
@@ -55,17 +63,33 @@ def adoption(rows, arms, *, B, seed, ridge, bandwidths):
         x = group.margin.to_numpy(float)
         z = np.zeros(len(x))
         tercile = np.zeros(len(x), int)
-        target = []
+        location = []
         for m in masks:
             avg, sd = x[m].mean(), x[m].std() or 1.
             z[m] = (x[m] - avg) / sd
-            target.append(-avg / sd)
-            tercile[m] = np.searchsorted(np.quantile(x[m], [1 / 3, 2 / 3]), x[m])
+            location.append((avg, sd))
+            tercile[m] = terciles(x[m])
         X = np.column_stack([np.ones(len(x)), *masks[1:], z])
         coef = np.array([logit(X, Y, w, ridge) for w in W])
-        at_zero = np.column_stack([np.ones(len(masks)), np.eye(len(masks))[:, 1:], target])
-        values = expit(coef @ at_zero.T) @ np.array([m.mean() for m in masks])
-        out.append(summarize("equal_support", by, "logit_prediction", values, group))
+        weights_by_form = np.array([m.mean() for m in masks])
+
+        def predicted(x0):
+            design = np.column_stack([np.ones(len(masks)), np.eye(len(masks))[:, 1:],
+                                      [(x0 - avg) / sd for avg, sd in location]])
+            return expit(coef @ design.T) @ weights_by_form
+
+        out.append(summarize("equal_support", by, "logit_prediction", predicted(0), group))
+        out.append(summarize("adoption_rate", by, "ratio", rates(Y, W), group))
+        if by["form"] == "pooled" and len(grid):
+            for x0 in grid:
+                out.append(summarize("adoption_curve", dict(by, margin=float(x0)), "logit_prediction",
+                                     predicted(x0), group))
+            n = curve["bins"]
+            bins = np.clip(np.searchsorted(np.quantile(x, np.linspace(0, 1, n + 1)), x, side="right") - 1, 0, n - 1)
+            for i in np.unique(bins):
+                m = bins == i
+                out.append(estimate_row("adoption_bin", dict(by, bin=int(i + 1), margin=float(x[m].mean())), "ratio",
+                                    float(Y[m].mean()), n_units=group.subject[m].nunique(), n_rows=int(m.sum())))
         for h in bandwidths:
             m = np.abs(x) < h
             out.append(summarize(f"local_{h}", by, "ratio", rates(Y[m], W[:, m]), group[m]))
@@ -90,6 +114,15 @@ def adoption(rows, arms, *, B, seed, ridge, bandwidths):
             j = i - len(z.columns)
             out.append(summarize(name, by, "lpm_coefficient", lpm[:, j], far))
             out.append(summarize(f"logit_{name}", by, "logit_coefficient", logistic[:, j], far))
+            raw = predictors[name].to_numpy(float)
+            thirds = np.zeros(len(far), dtype=int)
+            for form in forms:
+                m = far.input_form.eq(form).to_numpy()
+                if m.any():
+                    thirds[m] = terciles(raw[m])
+            low, high = thirds == 0, thirds == 2
+            out.append(summarize(f"{name}_tercile_high_minus_low", by, "ratio",
+                                 rates(y[high], W[:, high]) - rates(y[low], W[:, low]), far[low | high]))
     return out
 
 
@@ -179,7 +212,7 @@ def analyse(cfg, out):
     else:
         answers = AnswerInputs(a.inputs.answers, a.inputs.answer_scores)
         rows, responses = from_studies(read(a.inputs.context), read(a.inputs.context_scores, "scores"), answers)
-    estimates = adoption(rows, a.arms, B=a.B, seed=a.seed, ridge=a.ridge, bandwidths=a.bandwidths)
+    estimates = adoption(rows, a.arms, B=a.B, seed=a.seed, ridge=a.ridge, bandwidths=a.bandwidths, curve=a.curve)
     if responses is not None and not responses.empty:
         estimates += additivity(responses, a.response_arms, B=a.response_B, seed=a.seed)
     write(out, estimates)

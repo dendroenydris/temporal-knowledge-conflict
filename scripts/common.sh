@@ -1,57 +1,81 @@
-# Sourced by every reproduce script. Runs from the repository root and writes under $OUT (default outputs/), which
-# is also the studies' ${paths.output_dir}. MODELS (space-separated) restricts a script to those of its models and
-# adds any other configured model (select_models).
-# TKC_SIZE=one_unit runs every stage on one unit, upstream steps included (configs/size_study/one_unit).
+# The study and its prerequisites share an output tree for the selected size.
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-out="${OUT:-outputs}"
+size=${TKC_SIZE:-full}
+study_args=("$@")
+upstream_args=()
+for arg in "$@"; do
+  case "$arg" in
+    model=*) export MODELS=${arg#*=} ;;
+    size=*) size=${arg#*=} ;;
+    paths.output_dir=*) OUT=${arg#*=} ;;
+    paths.data_dir=*) export TKC_DATA_DIR=${arg#*=} ;;
+    paths.final_data=*) export TKC_FINAL_DATA=${arg#*=} ;;
+  esac
+  case "$arg" in
+    model=* | study.* | [+~]study.* | ++study.*) ;;
+    *) upstream_args+=("$arg") ;;
+  esac
+done
+default_out=outputs
+if [[ "$size" == one_unit ]]; then default_out=outputs/one_unit; fi
+out="${OUT:-${TKC_OUTPUT_DIR:-$default_out}}"
 export TKC_OUTPUT_DIR="$out"
 
-# The given models (a script's thesis models) that MODELS selects; all of them when MODELS is unset.
-selected() {
-  local m
-  for m in "$@"; do
-    if [[ -z "${MODELS:-}" || " $MODELS " == *" $m "* ]]; then echo "$m"; fi
-  done
-}
-
-# select_models THESIS_MODEL...: sets run_models to the models a script runs: its thesis models, or with MODELS set
-# the thesis models MODELS names followed by the other models it names.
-select_models() {
-  local m
-  run_models=()
-  if [[ -z "${MODELS:-}" ]]; then
-    run_models=("$@")
-    return
+# An explicit model list applies to every selected variant. Validate it before any upstream work.
+requested_models=()
+if [[ -n ${MODELS:-} ]]; then
+  read -r -a requested_models <<< "${MODELS//$'\n'/ }"
+  if [[ -z "${requested_models[0]:-}" ]]; then
+    echo "MODELS requires at least one model name" >&2
+    exit 1
   fi
-  for m in "$@"; do
-    if [[ " $MODELS " == *" $m "* ]]; then run_models+=("$m"); fi
-  done
-  for m in $MODELS; do
-    if [[ " $* " == *" $m "* ]]; then continue; fi
-    if [[ ! -f "configs/model/$m.yaml" ]]; then
-      echo "MODELS: no model config configs/model/$m.yaml" >&2
+  for requested in "${requested_models[@]}"; do
+    if [[ ! -f "configs/model/$requested.yaml" ]]; then
+      echo "MODELS: no model config configs/model/$requested.yaml" >&2
       exit 1
     fi
-    run_models+=("$m")
   done
+fi
+
+select_models() {
+  if [[ -n ${MODELS:-} ]]; then
+    run_models=("${requested_models[@]}")
+  else
+    run_models=("$@")
+  fi
 }
 
 # Builds the data chain from the downloaded snapshot when its last manifest is missing (TKC_DATA_DIR, default data/).
 ensure_data() {
   if [[ ! -f "${TKC_DATA_DIR:-data}/metadata/manifest.json" ]]; then
     echo "== build_data"
-    scripts/build_data.sh
+    bash scripts/build_data.sh
   fi
 }
 
-# upstream COMMAND... -- OVERRIDES...: runs an upstream step with the overrides that are not this script's own
-# study's (study.*), so model, paths and runtime overrides reach it and the script's own settings do not.
-upstream() {
-  local cmd=() a
-  while [[ "$1" != -- ]]; do cmd+=("$1"); shift; done
-  shift
-  for a in "$@"; do
-    case "$a" in study.* | [+~]study.* | ++study.*) ;; *) cmd+=("$a") ;; esac
+has_override() {
+  local key=$1 arg
+  for arg in ${study_args[@]+"${study_args[@]}"}; do
+    case "${arg#++}" in
+      "$key="* | "+$key="* | "~$key" | "~$key="*) return 0 ;;
+    esac
   done
-  if [[ "${cmd[0]}" == *.sh ]]; then bash "${cmd[@]}"; else "${cmd[@]}"; fi
+  return 1
+}
+
+# Resolve a prerequisite and run it if its required artifact is missing.
+use_run() {
+  local key=$1 source=$2 file=${3:-} producer_model=${4:-$model} dir artifact
+  if has_override "study.inputs.$key"; then return 0; fi
+  dir=$(python -m src.utils.paths "$out/study" "$source" "$producer_model")
+  artifact=${file:-manifest.json}
+  if [[ ! -f "$dir/$artifact" ]]; then
+    MODELS="$producer_model" VARIANTS="${source#*/}" bash "scripts/${source%%/*}.sh" ${upstream_args[@]+"${upstream_args[@]}"}
+    dir="$out/study/$source/$producer_model"
+  fi
+  if [[ ! -f "$dir/$artifact" ]]; then
+    printf 'Missing %s after running %s (%s)\n' "$dir/$artifact" "$source" "$producer_model" >&2
+    return 1
+  fi
+  extra+=("study.inputs.$key=$dir${file:+/$file}")
 }

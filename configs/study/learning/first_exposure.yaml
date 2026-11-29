@@ -19,6 +19,14 @@ engine: {max_new: 64, batch: 16, score_batch: 16, checkpoint_every: 32}
 B: 10000
 seed: 20261121
 estimands:
-  # share answering role B to "which came first" when the first role flips (RC:86, RS:38)
+  # share answering role B to "which came first" when the first role flips
   - {name: first_exposure_order, value: hit:B, statistic: difference, unit: block,
      arm: {family: main, schedule: first_B_last_B, form: first}, against: {family: main, schedule: first_A_last_B, form: first}}
+  - {name: first_exposure_last_question, value: hit:B, statistic: difference, unit: block,
+     arm: {family: main, schedule: first_B_last_B, form: last}, against: {family: main,
+     schedule: first_A_last_B, form: last},}
+  - {name: first_exposure_question_specificity, value: hit:B, statistic: did, unit: block,
+     arm: [{family: main, schedule: first_B_last_B, form: first}, {family: main, schedule: first_B_last_B, form: last}],
+     against: [{family: main, schedule: first_A_last_B, form: first}, {family: main,
+     schedule: first_A_last_B, form: last}],
+     params: {across: [form]}}

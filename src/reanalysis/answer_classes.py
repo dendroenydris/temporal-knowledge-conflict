@@ -1,19 +1,22 @@
 """Answer class shares, held-out prediction, and saved label audits."""
+import re
+
 import numpy as np
 import pandas as pd
 
 from src.core.answer.parse import toks
 from src.reanalysis.answer_inputs import AnswerInputs
 from src.reanalysis.value_support import FAR, W, scored_holders, tenure_distance
-from src.reanalysis.models import auc_interval, grouped_scores, subject_mean
-from src.reanalysis.tables import cells, estimate, read, write
+from src.reanalysis.models import auc_interval, binary_cv, grouped_scores, interval, subject_mean
+from src.reanalysis.tables import cells, config, read, write
 from src.utils.formats import read_jsonl
 from sklearn.metrics import cohen_kappa_score
 
-from src.core.stats import wilson_interval, within_subject_slope
+from src.core.stats import estimate as estimate_grouped, estimate_row, wilson_interval, within_subject_slope
 
 FEATURES = dict(category=str, history_accuracy=float, boundary=float, ts=float, gap=float, undated_gap=float,
-                answer_key=str, answer_margin=float, verdict=str, second_verdict=str, code=str, distance_band=str,
+                answer_key=str, holder_scores=dict, answer_margin=float, verdict=str, second_verdict=str,
+                code=str, distance_band=str,
                 gold_stratum=str, contemporaneous=float, chance_uniform=float, chance_weighted_closed=float,
                 chance_model_prior=float, excess_uniform=float, excess_weighted_closed=float,
                 excess_model_prior=float, unsupported=float, coverage=int, inventory_size=int)
@@ -23,7 +26,7 @@ def class_cells(rows, by, categories):
     n = len(rows)
     for c in categories:
         k = int(rows.category.eq(c).sum())
-        yield estimate(f"category/{c}", by, "share", k / n, n_units=rows.subject.nunique(), n_rows=n)
+        yield estimate_row(f"category/{c}", by, "share", k / n, n_units=rows.subject.nunique(), n_rows=n)
 
 
 def predict(rows, by, models, *, B, seed, repeats, folds, include):
@@ -51,7 +54,7 @@ def predict(rows, by, models, *, B, seed, repeats, folds, include):
             scores = [np.log(p[selected, i].clip(1e-15)) - np.log(p[selected, base].clip(1e-15))
                       for _, p in predictions]
             point, lo, hi = auc_interval(scores, label, subject[selected], B=B, seed=seed, population=subject)
-            yield estimate(f"categories/{name}/{cls}", by, "auroc_cv", point, (lo, hi),
+            yield estimate_row(f"categories/{name}/{cls}", by, "auroc_cv", point, (lo, hi),
                            n_units=len(set(subject[selected])), n_rows=int(selected.sum()))
 
 
@@ -60,9 +63,9 @@ def label_audits(rows):
     for by, group in cells(frames, ("model", "form", "question")):
         repeated = group.dropna(subset=["verdict", "second_verdict"])
         if len(repeated) > 1:
-            yield estimate("annotation_agreement", by, "kappa",
+            yield estimate_row("annotation_agreement", by, "kappa",
                            cohen_kappa_score(repeated.verdict, repeated.second_verdict), n_rows=len(repeated))
-            yield estimate("annotation_agreement/exact", by, "share",
+            yield estimate_row("annotation_agreement/exact", by, "share",
                            repeated.verdict.eq(repeated.second_verdict).mean(), n_rows=len(repeated))
         for key, labels in (("verdict", group.verdict), ("code", group.code)):
             labels = labels.dropna()
@@ -81,11 +84,11 @@ def label_audits(rows):
                 if key == "code":
                     counts["related"] = sum(counts.get(k, 0) for k in ("A", "T", "B"))
                 for value, k in counts.items():
-                    yield estimate(f"{key}/{value}", dict(by, stratum=level), "share", k / len(part),
+                    yield estimate_row(f"{key}/{value}", dict(by, stratum=level), "share", k / len(part),
                                    wilson_interval(k, len(part)), n_rows=len(part))
                 if key == "code" and level == "all":
                     for value, k in counts.items():
-                        yield estimate(f"code_of_class/{value}", dict(by, stratum=level), "share", k / len(group),
+                        yield estimate_row(f"code_of_class/{value}", dict(by, stratum=level), "share", k / len(group),
                                        wilson_interval(k, len(group)), n_rows=len(group))
 
 
@@ -116,17 +119,63 @@ def audit_labels(inputs):
                      ignore_index=True)
 
 
-def two_forms(rows, forms):
-    if not all(form in rows.form.unique() for form in forms):
-        return []
-    pair = rows.pivot(index=["subject", "history", "time"], columns="form", values="answer_key")
-    pair = pair.dropna(subset=list(forms))
-    if not len(pair):
-        return []
-    first = pair[forms[0]]
-    changed = first.ne(pair[forms[1]])
-    return [estimate("two_forms/disagree", {"model": rows.model.iloc[0], "form": "pooled"}, "share",
-                     changed.mean(), n_units=pair.index.get_level_values("subject").nunique(), n_rows=len(pair))]
+def two_forms(rows, forms, *, in_history, complete, B, seed, repeats, folds):
+    by = {"model": rows.model.iloc[0], "form": "pooled"}
+    keys = ["subject", "history", "time"]
+    fields = ["answer_key", "category", "holder_scores", *complete]
+    a, b = [rows.loc[rows.form.eq(form), keys + fields] for form in forms]
+    pairs = (a.merge(b, on=keys, suffixes=("_a", "_b"), validate="one_to_one")
+             .dropna(subset=["answer_key_a", "answer_key_b"]))
+    if pairs.empty:
+        return
+    pairs["changed"] = pairs.answer_key_a.ne(pairs.answer_key_b)
+    def holder_margin(a, b, answer_a, answer_b):
+        common = a.keys() & b.keys()
+        if len(common) >= 2 and answer_a in a and answer_b in b:
+            first, second = sorted(((a[q] + b[q]) / 2 for q in common), reverse=True)[:2]
+            return first - second
+
+    have_scores = pairs.holder_scores_a.map(lambda v: isinstance(v, dict)) & pairs.holder_scores_b.map(
+        lambda v: isinstance(v, dict))
+    pairs["margin"] = [holder_margin(a, b, qa, qb) if have else None
+                       for a, b, qa, qb, have in zip(pairs.holder_scores_a, pairs.holder_scores_b,
+                                                      pairs.answer_key_a, pairs.answer_key_b, have_scores)]
+    in_both = pairs.category_a.isin(in_history) & pairs.category_b.isin(in_history)
+    for name, part in (("disagree", pairs), ("in_history", pairs[in_both & (~have_scores | pairs.margin.notna())])):
+        yield estimate_row(f"two_forms/{name}", by, "share", part.changed.mean(),
+                       n_units=part.subject.nunique(), n_rows=len(part), count=int(part.changed.sum()))
+    valid = pairs.margin.notna()
+    for field, either in complete.items():
+        valid &= pairs[field + "_a"].notna() | (either & pairs[field + "_b"].notna())
+    projected = pairs[valid]
+    if not projected.empty:
+        subject = projected.subject.to_numpy()
+        point, lo, hi = interval(binary_cv(projected[["margin"]].to_numpy(float), projected.changed.to_numpy(),
+                                          subject, B=B, seed=seed, repeats=repeats, folds=folds))
+        yield estimate_row("two_forms/holder_margin", by, "auroc_cv", point, (lo, hi),
+                       n_units=projected.subject.nunique(), n_rows=len(projected))
+
+
+def nonanswers(rows, opts):
+    rows = rows[rows.form.isin(opts.forms) & rows.time.notna()]
+    gate = re.compile(opts.sentence, re.I)
+    subtypes = {name: re.compile(pattern, re.I) for name, pattern in opts.patterns.items()}
+    for by, part in cells(rows, ("model",)):
+        field = "presentation_class" if "presentation_class" in part else "relation"
+        known = part.loc[part[field].eq("correct"), "history"]
+
+        def classify(text):
+            text = text or ""
+            if (len(text.split()) >= opts.min_words or text.strip().lower() in opts.short) and gate.search(text):
+                return next((name for name, pattern in subtypes.items() if pattern.search(text)), "sentence")
+        labels = part.text.map(classify)
+        for group, selected in {"all": part.time.notna(), "known": part.history.isin(known),
+                                "late": part.time.astype(int).ge(opts.late_from)}.items():
+            for kind in [*subtypes, "sentence"]:
+                n, k = int(selected.sum()), int((selected & labels.eq(kind)).sum())
+                if n:
+                    yield estimate_row(f"nonanswer/{kind}", dict(by, group=group), "share", k / n,
+                                   n_units=part.loc[selected, "subject"].nunique(), n_rows=n, count=k)
 
 
 def time_errors(rows, metrics, *, B, seed):
@@ -157,9 +206,8 @@ def time_errors(rows, metrics, *, B, seed):
                 stat = within_subject_slope(recs, lambda e, cs=cols: tuple(e[c] for c in cs), B=B, seed=seed)
             except np.linalg.LinAlgError:
                 continue
-            yield estimate("position/year_slope", by, "slope", stat["estimate"], stat["ci"],
+            yield estimate_row("position/year_slope", by, "slope", stat["estimate"], stat["ci"],
                            n_units=stat["n_subjects"], n_rows=stat["n_rows"])
-
 
 
 CATEGORY = {**dict.fromkeys(("other_subject", "other_relation", "other_layer1"), "other_history_in_data"),
@@ -208,9 +256,10 @@ def from_answers(answers):
                                     answer_key=ids[0] if len(ids) == 1 else "txt:" + " ".join(toks(row["text"] or "")),
                                     history_accuracy=float(np.mean(elsewhere)) if elsewhere else None,
                                     boundary=np.log(max(.5, boundary)),
-                                    ts=predictors.time_specific(history, form, gold, year)[0],
+                                    ts=predictors.time_specific(history, form, gold, year),
                                     gap=predictors.gap(history, form, gold, year, candidates),
                                     undated_gap=pn[gold] - max(rivals) if gold in pn and rivals else None,
+                                    holder_scores={q: state["scores"][q] for q in candidates},
                                     answer_margin=state["scores"][gold] - max(state["scores"][q] for q in others)))
     columns = ["model", "form", "subject", "history", "time", "missing"]
     return pd.DataFrame.from_records(records) if records else pd.DataFrame(columns=columns)
@@ -218,23 +267,28 @@ def from_answers(answers):
 
 def analyse(cfg, out):
     a = cfg.study
-    rows = (read(a.inputs.rows) if a.inputs.rows else
-            from_answers(AnswerInputs(a.inputs.answers, a.inputs.answer_scores)))
+    native = None if a.inputs.rows else AnswerInputs(a.inputs.answers, a.inputs.answer_scores)
+    rows = read(a.inputs.rows) if native is None else from_answers(native)
     for column in FEATURES:
         if column not in rows:
             rows[column] = None
     rows = rows[rows.missing.isna()]
     result = []
     for _, frame in cells(rows, ("model",)):
-        result.extend(two_forms(frame[frame.form.isin(a.dated_forms)], a.dated_forms))
+        result.extend(two_forms(frame, a.dated_forms, in_history=a.in_history, complete=a.margin_complete,
+                                B=a.B, seed=a.seed, repeats=a.repeats, folds=a.folds))
         for by, part in cells(pd.concat([frame, frame.assign(form="pooled")], ignore_index=True)):
             result.extend(class_cells(part, by, a.categories))
             result.extend(predict(part, by, a.models, B=a.B, seed=a.seed, repeats=a.repeats,
                                   folds=a.folds, include=a.complete))
+    result.extend(estimate_grouped(rows, None, config(a.category_estimands), B=a.B, seed=a.seed)[0])
+    raw = read(a.inputs.nonanswers) if a.inputs.nonanswers else pd.DataFrame(native.annual) if native else None
+    if raw is not None and not raw.empty:
+        result.extend(nonanswers(raw, a.nonanswers))
     result.extend(label_audits(audit_labels(a.inputs)))
     if a.inputs.time_errors:
         result.extend(time_errors(read(a.inputs.time_errors), a.time_error_metrics, B=a.audit_B, seed=a.audit_seed))
-    write(out, result)
+    write(out, result, extra=dict(count=int))
 
 
 STAGES = {"analyse": analyse}

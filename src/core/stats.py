@@ -47,12 +47,14 @@ class Estimand:
     arm: str | dict | list | None = None         # arm name or column equalities; None: native rows
     against: str | dict | list | None = None     # "native" | "control:<kind>" | an arm; did: one per arm
     by: tuple[str, ...] = ()
-    where: str | list | None = None              # named predicates, all of which a row meets
+    where: str | dict | list | None = None       # named predicates or rows sharing keys with an arm selector
     unit: str = "subject"                        # resampled column
     within: tuple[str, ...] = ()                 # groups averaged between the sampling unit and `unit`
     covariate: str | dict | list | None = None   # weighted_auroc: the predictor (two: a paired difference); slope, r2: the second variable
     params: dict = field(default_factory=dict)
     denominator: dict | None = None              # ratio: {arm, against, value, paired} of the denominator (default: the estimand's)
+
+    seed_name: str | None = None  # preserve bootstrap draws when a published estimate is renamed
 
     @classmethod
     def of(cls, d: dict) -> "Estimand":
@@ -178,7 +180,7 @@ def _resample(rng, n, B, strata=None):
     return out
 
 
-def _interval(draws, bounds=(0.025, 0.975)):
+def percentile_interval(draws, bounds=(0.025, 0.975)):
     valid = draws[np.isfinite(draws)]
     return tuple(float(v) for v in np.quantile(valid, bounds)) if valid.size else (None, None)
 
@@ -198,7 +200,7 @@ def percentile_boot(values, B: int, rng, *, weights=None, strata=None, stat=None
         w = np.asarray(weights, dtype=float)
         est, total = (w * v).sum() / w.sum(), w[picks].sum(1)
         draws = np.divide((w[picks] * v[picks]).sum(1), total, out=np.full(B, np.nan), where=total != 0)
-    return (float(est), *_interval(draws), draws)
+    return (float(est), *percentile_interval(draws), draws)
 
 
 def boot(values, B: int, seed):
@@ -221,6 +223,46 @@ def difference(rows, scores, e, cell, B, seed):
 
 
 STATISTICS["mean"] = difference
+
+
+@statistic
+def quantile(rows, scores, e, cell, B, seed):
+    """Empirical quantile of resampled-unit values, retaining one-sided censored values in the ranks."""
+    if e.against is not None:
+        raise ValueError("quantile takes one arm without a reference")
+    per, n_r, n_miss = _per_unit(rows, scores, e, e.arm, cell)
+    x = per.to_numpy(float)
+    if not len(x):
+        return None, None, None, 0, n_r, n_miss, []
+    q = float(e.params.get("q", 0.5))
+    if q in (0, 1):
+        extreme = per.min() if q == 0 else per.max()
+        return float(extreme), None, None, len(x), n_r, n_miss, _quantile_records(e, cell, per)
+    picks = _resample(np.random.default_rng(seed), len(x), B)
+    reps = np.quantile(x[picks], q, axis=1, method="inverted_cdf")
+    point = np.quantile(x, q, method="inverted_cdf")
+    lo, hi = np.quantile(reps, [0.025, 0.975], method="inverted_cdf")
+    return (*(float(v) if np.isfinite(v) else None for v in (point, lo, hi)),
+            len(x), n_r, n_miss, _quantile_records(e, cell, per))
+
+
+def _quantile_records(e, cell, per):
+    records = _records(e, cell, per)
+    for row in records:
+        if np.isinf(row["value"]):
+            row["value"] = str(row["value"])
+    return records
+
+
+@statistic
+def mean_minus_paired_difference(rows, scores, e, cell, B, seed):
+    """Marginal learned mean minus the matched lift, a control tick on unequal arm support."""
+    marginal, _, _ = paired_units(rows, scores, e, e.arm, None, e.value, cell)
+    delta, n, missing = paired_units(rows, scores, e, e.arm, e.against, e.value, cell)
+    ma, md = to_resampled(marginal, e), to_resampled(delta, e)
+    point = float(ma.mean() - md.mean()) if len(ma) and len(md) else None
+    return (point, None, None, len(ma), n, missing,
+            _records(e, cell, ma, group="learned") + _records(e, cell, md, group="lift"))
 
 
 @statistic
@@ -294,7 +336,7 @@ def _two_group_draws(rows, scores, e, cell, B, seed):
 @statistic
 def two_group_difference(rows, scores, e, cell, B, seed):
     point, reps, n_u, n_r, n_miss, recs = _two_group_draws(rows, scores, e, cell, B, seed)
-    lo, hi = _interval(reps) if point is not None else (None, None)
+    lo, hi = percentile_interval(reps) if point is not None else (None, None)
     return point, lo, hi, n_u, n_r, n_miss, recs
 
 
@@ -330,6 +372,12 @@ def _ratio_parts(rows, scores, e, cell):
         return per, sum(p[1] for p in parts), sum(p[2] for p in parts)
     num, n1, m1 = paired_units(rows, scores, e, e.arm, e.against, e.value, cell)
     d = {"arm": e.arm, "against": e.against, "value": e.value, **(e.denominator or {})}
+    if e.params.get("per_unit") == "available":
+        ref = cell_rows(rows, d["arm"], cell, of=e.arm)
+        den, n2, m2 = paired_units(ref, scores, e, d["arm"], d["against"], d["value"], {})
+        parts = pd.concat([to_resampled(num, e).rename("n0"), to_resampled(den, e).rename("n1")], axis=1)
+        return parts.fillna(0).assign(d0=parts["n0"].notna().astype(float),
+                                      d1=parts["n1"].notna().astype(float)), n1 + n2, m1 + m2
     r = _in_cell(rows, {k: x for k, x in cell.items() if k != "arm"})
     if d.get("paired", True):     # the denominator on the sampling units of the numerator's arm rows
         keys = ["model", "form", "unit"]
@@ -372,7 +420,8 @@ def ratio(rows, scores, e, cell, B, seed):
     """sum(n0) / sum(d0) over resampled units (minus sum(n1) / sum(d1) for a second pair), percentile bootstrap within
     params["strata"], draws with a zero denominator dropped. params["per_unit"]: mean (unit means of arm - against over
     those of `denominator`, or of a list of arms [num, den(, num', den')]), sum, ratio (the mean of the units' own
-    ratios) or rows (value sums over row counts; `domain`, `normalize`, `macro`, `reference_domain`)."""
+    ratios), available (ratio of two means over their own available units), or rows (value sums over row counts;
+    `domain`, `normalize`, `macro`, `reference_domain`)."""
     p, how = e.params, e.params.get("per_unit")
     if how == "rows":
         a, per = _row_sums(rows, scores, e, cell, p.get("domain", {}))
@@ -388,25 +437,32 @@ def ratio(rows, scores, e, cell, B, seed):
     if "strata" in p and len(per):
         s = cell_rows(rows, e.arm, cell).groupby(e.unit)[p["strata"]].first()
         strata = s.reindex(per.index).to_numpy()
-    recs = [{"estimand": e.name, "by": cell, "unit": str(u), "num": float(r.n0), "den": float(r.d0),
-             **({"stratum": strata[i]} if strata is not None else {})} for i, (u, r) in enumerate(per.iterrows())]
+    recs = [{"estimand": e.name, "by": cell, "unit": str(r.Index), "num": float(r.n0), "den": float(r.d0),
+             **({"ref_num": float(r.n1), "ref_den": float(r.d1)} if how == "available" else {}),
+             **({"stratum": strata[i]} if strata is not None else {})} for i, r in enumerate(per.itertuples())]
     if not n_u or per.empty:
         return None, None, None, n_u, n_r, n_miss, recs
     if how == "ratio":
         per = per[per["d0"] != 0]
         est, lo, hi = boot((per["n0"] / per["d0"]).to_numpy(float), B, seed)
         return est, lo, hi, len(per), n_r, n_miss, recs
-    rng, n, W = np.random.default_rng(seed), len(per), np.zeros((B, len(per)))
+    rng, n = np.random.default_rng(seed), len(per)
+    W = np.zeros((B, n))
     for g in [None] if strata is None else sorted(set(strata.tolist()), key=str):   # multinomial unit counts
         ix = np.arange(n) if g is None else np.flatnonzero(strata == g)
         W[:, ix] = rng.multinomial(len(ix), np.full(len(ix), 1 / len(ix)), size=B)
-    S = {c: np.r_[x.sum(), W @ x] for c in per.columns for x in [per[c].to_numpy(float)]}
+    S = {c: np.r_[x.sum(), W @ x] for c in per for x in [per[c].to_numpy(float)]}
     ok = (S["d0"] != 0) & ((S["d1"] != 0) if "d1" in S else True)
     with np.errstate(divide="ignore", invalid="ignore"):
-        stat = S["n0"] / S["d0"] - (S["n1"] / S["d1"] if "d1" in S else 0)
+        stat = S["n0"] / S["d0"]
+        if "d1" in S:
+            ref = S["n1"] / S["d1"]
+            stat = stat / ref if how == "available" else stat - ref
+            if how == "available":
+                ok &= ref != 0
     if not ok[0]:
         return None, None, None, n_u, n_r, n_miss, recs
-    lo, hi = _interval(np.where(ok[1:], stat[1:], np.nan))
+    lo, hi = percentile_interval(np.where(ok[1:], stat[1:], np.nan))
     return float(stat[0]), lo, hi, n_u, n_r, n_miss, recs
 
 
@@ -451,7 +507,7 @@ def slope(rows, scores, e, cell, B, seed):
         point = float(_solve_slope(T.sum(0), within))
         if not np.isfinite(point):
             return None, None, None, len(T), n_r, n_miss, []
-        lo, hi = _interval(_solve_slope(T[_resample(np.random.default_rng(seed), len(T), B)].sum(1), within))
+        lo, hi = percentile_interval(_solve_slope(T[_resample(np.random.default_rng(seed), len(T), B)].sum(1), within))
         return point, lo, hi, len(T), n_r, n_miss, []
     b = cell_rows(rows, e.against, cell, of=e.arm)
     if e.params.get("match_covariate") and len(a) and len(b):
@@ -474,7 +530,7 @@ def slope(rows, scores, e, cell, B, seed):
     if not (np.isfinite(pa) and np.isfinite(pb)):
         return None, None, None, len(units_all), n_r + nb, n_miss + mb, []
     idx = _resample(np.random.default_rng(seed), len(units_all), B)
-    lo, hi = _interval(_solve_slope(Ta[idx].sum(1), within) - _solve_slope(Tb[idx].sum(1), within))
+    lo, hi = percentile_interval(_solve_slope(Ta[idx].sum(1), within) - _solve_slope(Tb[idx].sum(1), within))
     return float(pa - pb), lo, hi, len(units_all), n_r + nb, n_miss + mb, []
 
 
@@ -493,7 +549,7 @@ def _cluster_fit(rows, scores, e, cell, B, seed, terms, combine):
     point = float(combine(T.sum(0)))
     if not np.isfinite(point):
         return None, None, None, len(T), len(d), n_miss, []
-    lo, hi = _interval(combine(T[_resample(np.random.default_rng(seed), len(T), B)].sum(1)))
+    lo, hi = percentile_interval(combine(T[_resample(np.random.default_rng(seed), len(T), B)].sum(1)))
     return point, lo, hi, len(T), len(d), n_miss, []
 
 
@@ -524,6 +580,19 @@ def sd(rows, scores, e, cell, B, seed):
 
 
 @statistic
+def normal_mde(rows, scores, e, cell, B, seed):
+    """Minimum detectable mean at the observed unit SD, using a two-sided normal approximation."""
+    from scipy.stats import norm
+
+    d, n_rows, n_missing = paired_units(rows, scores, e, e.arm, e.against, e.value, cell)
+    per = to_resampled(d, e)
+    power, level = float(e.params.get("power", .8)), float(e.params.get("level", .95))
+    z = norm.ppf((1 + level) / 2) + norm.ppf(power)
+    mde = float(z * per.std(ddof=1) / np.sqrt(len(per))) if len(per) > 1 else None
+    return mde, None, None, len(per), n_rows, n_missing, _records(e, cell, per)
+
+
+@statistic
 def weighted_auroc(rows, scores, e, cell, B, seed):
     """AUROC of the covariate for the binary outcome, each row weighted 1 / (rows of its resampled unit); two
     covariates: the paired difference of their AUROCs. Resampled units are clusters of rows."""
@@ -534,13 +603,20 @@ def weighted_auroc(rows, scores, e, cell, B, seed):
     if d["y"].nunique() < 2:
         return None, None, None, 0, len(d), 0, []
     gi, keys = pd.factorize(d["g"], sort=True)
-    w, y = 1.0 / d["g"].map(d["g"].value_counts()).to_numpy(float), d["y"].to_numpy(int)
+    w = 1.0 / d["g"].map(d["g"].value_counts()).to_numpy(float) if e.statistic == "weighted_auroc" else None
+    d["x0"] *= e.params.get("direction", 1)
+    y = d["y"].to_numpy(int)
     picks = _resample(np.random.default_rng(seed), len(keys), B)
     terms = [_unit_auroc_terms(d[f"x{i}"], y, gi, len(keys), w) for i in range(len(covs))]
     point = sum((1 if i == 0 else -1) * K.sum() / (P.sum() * N.sum()) for i, (K, P, N) in enumerate(terms))
     draws = sum((1 if i == 0 else -1) * _resampled_aurocs(*t, picks) for i, t in enumerate(terms))
-    lo, hi = np.nanquantile(draws, [0.025, 0.975])
-    return float(point), float(lo), float(hi), len(keys), len(d), 0, []
+    units = ([dict(estimand=e.name, by=cell, unit=str(k), scores=g["x0"].tolist(), labels=g["y"].tolist())
+              for k, g in d.groupby("g", sort=True)] if e.statistic == "auroc" else [])
+    lo, hi = percentile_interval(draws)
+    return float(point), lo, hi, len(keys), len(d), 0, units
+
+
+STATISTICS["auroc"] = weighted_auroc
 
 
 # ---- estimate ----
@@ -560,8 +636,13 @@ def estimate(rows: pd.DataFrame, scores: pd.DataFrame | None, estimands, *, B: i
     for e in estimands:
         e = e if isinstance(e, Estimand) else Estimand.of(e)
         m = pd.Series(True, index=rows.index)
-        for w in [e.where] if isinstance(e.where, str) else e.where or ():
-            m &= WHERE[w](rows)
+        for w in [e.where] if isinstance(e.where, (str, dict)) else e.where or ():
+            if isinstance(w, str):
+                m &= WHERE[w](rows)
+            else:
+                on = w["keys"]
+                ref = pd.MultiIndex.from_frame(select(rows, w["matching"])[on].dropna())
+                m &= pd.MultiIndex.from_frame(rows[on]).isin(ref)
         r = rows[m]
         if e.statistic in TABLE_STATISTICS:
             o, u = TABLE_STATISTICS[e.statistic](r, scores, e, B=B, seed=seed, run=run)
@@ -572,13 +653,13 @@ def estimate(rows: pd.DataFrame, scores: pd.DataFrame | None, estimands, *, B: i
         cells = (sorted((dict(zip(e.by, k)) for k in set(map(tuple, arm_rows[list(e.by)].dropna().to_numpy().tolist()))),
                         key=lambda c: [str(c[k]) for k in e.by]) if e.by else [{}])
         for cell in cells:
-            sd_ = _seed(seed, e.name, sorted(cell.items()), (run or {}).get("model"))
+            sd_ = _seed(seed, e.seed_name or e.name, sorted(cell.items()), (run or {}).get("model"))
             est, lo, hi, n_u, n_r, n_miss, u = STATISTICS[e.statistic](r, scores, e, cell, B, sd_)
             units += u
             out.append(estimate_row(e.name, cell, e.statistic, est, (lo, hi), n_units=n_u, n_rows=n_r, **(run or {}),
                                     value=str(e.value), arm=None if e.arm is None else str(e.arm),
                                     against=None if e.against is None else str(e.against), n_missing=n_miss,
-                                    unit=e.unit, B=B, seed=sd_ % (2 ** 31)))
+                                    unit=e.unit, B=B, seed=sd_))
     return out, units
 
 
@@ -668,7 +749,7 @@ def cluster_auroc(rows: Iterable[dict], key: str, label: str, rng: np.random.Gen
     if units and draws:
         values = clustered_auroc_draws(scores, labels, units, units, rng, B=draws)[1]
         values = values[np.isfinite(values)]
-    lo, hi = _interval(values)
+    lo, hi = percentile_interval(values)
     return {"est": est, "lo": lo, "hi": hi, "n": len(set(units)), "rows": len(d)}
 
 
@@ -697,6 +778,36 @@ def comparison_distribution(units: Mapping, rng: np.random.Generator, *, B: int 
 SIGNFLIP_ESTIMATORS = ("mean", "ratio")
 
 
+def _sign_vectors(n):
+    return np.array(list(itertools.product([1, -1], repeat=n)))
+
+
+def signflip_interval(units: Mapping, *, points=2000, level=.95):
+    """Grid inversion of the exact paired mean or ratio test. No finite interval for fewer than six units."""
+    kind = units.get("estimator", "mean")
+    if kind == "ratio":
+        num, den = (np.asarray(units[k], float) for k in ("num", "den"))
+    elif kind == "mean":
+        x = np.asarray(units["values"], float)
+        den = np.ones_like(x) if units.get("weights") is None else np.asarray(units["weights"], float)
+        num = den * x
+    else:
+        return None, None
+    if not 6 <= len(num) <= 16 or not np.isfinite(num).all() or not (den > 0).all():
+        return None, None
+    x = num / den
+    if x.min() == x.max():
+        return float(x[0]), float(x[0])
+    grid = np.linspace(x.min(), x.max(), points)
+    signs = _sign_vectors(len(x))
+    intercept = signs @ num
+    slope = signs @ den
+    center, weight = num.sum(), den.sum()
+    accepted = [d for d in grid
+                if (np.abs(intercept - slope * d) >= abs(center - weight * d) - 1e-12 * weight).mean() > 1 - level]
+    return (float(accepted[0]), float(accepted[-1])) if accepted else (None, None)
+
+
 def signflip_p(units: Mapping, rng: np.random.Generator, null: float = 0.0, *, B: int = B_DEFAULT) -> tuple[float, str]:
     """Sign-flip permutation p of a paired per-unit difference from `null` (the weighted mean of values - null, or the
     sum of num - null * den); exact up to 16 units, else B random sign vectors."""
@@ -713,7 +824,7 @@ def signflip_p(units: Mapping, rng: np.random.Generator, null: float = 0.0, *, B
     n = v.size
     observed = abs((w * v).sum() / w.sum())
     exact = n <= 16
-    signs = (np.array(list(itertools.product([1, -1], repeat=n))) if exact
+    signs = (_sign_vectors(n) if exact
              else np.where(rng.random((B, n)) < .5, 1, -1))
     m = np.abs((signs * (w * v)).sum(1) / w.sum())
     if exact:
@@ -757,7 +868,9 @@ def within_subject_slope(rows, covariates: Callable[[dict], Sequence[float]], *,
 
 def rank_correlation(a, b) -> float:
     """Spearman correlation; 0 when either side is constant."""
-    return float(sps.spearmanr(a, b).statistic) if np.ptp(a) and np.ptp(b) else 0.0
+    if not np.ptp(a) or not np.ptp(b):
+        return 0.0
+    return float(sps.spearmanr(a, b).statistic)
 
 
 def wilson_interval(k: int, n: int) -> list[float] | None:

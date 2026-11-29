@@ -138,4 +138,4 @@ def compute(rows: pd.DataFrame, scores: pd.DataFrame | None, spec) -> pd.Series:
 @outcome
 def equals(rows, scores, column, value):
     """1 where the row's `column` equals `value` (an answer class, for example), else 0."""
-    return rows[column].eq(value).astype(float)
+    return (rows[column].isin(value) if isinstance(value, (list, tuple)) else rows[column].eq(value)).astype(float)

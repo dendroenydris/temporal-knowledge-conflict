@@ -1,7 +1,7 @@
 """The entry point: ``python -m src.run study=<type>/<name> [model=<model>] [key=value ...]`` or ``data=<step>``.
 
 A study module defines ``STAGES`` (name -> function(cfg, out_dir); "estimate" defaults to src.study.runner.estimate).
-A run writes into ``<paths.output_dir>/study/<name>/<model>/<timestamp>/`` (or ``study.out_dir``), appends its entry
+A run writes into ``<paths.output_dir>/study/<family>/<name>/<model>/<timestamp>/`` (or ``study.out_dir``), appends its entry
 to ``manifest.json`` there and is recorded as the newest run (``LATEST``)."""
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 import hydra
+from hydra.core.hydra_config import HydraConfig
 from omegaconf import DictConfig, OmegaConf
 
 from src import build_data, model_settings
@@ -57,7 +58,7 @@ def run_study(cfg: DictConfig) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     resolved = OmegaConf.to_container(cfg, resolve=True)
     entry = {"started": _now(), "stages": selected, "git": git_state(project_root()),
-             "inputs": input_hashes(resolved["study"].get("inputs") or {}),
+             "inputs": input_hashes(declared_inputs(resolved["study"])),
              "seeds": seeds(resolved), "config": resolved}
     allow_empty = study.get("allow_empty", False)
     for name in selected:
@@ -73,7 +74,7 @@ def run_study(cfg: DictConfig) -> Path:
     entry["finished"] = _now()
     _append_manifest(out_dir / "manifest.json", entry)
     base, run_dir = runs_base(cfg).resolve(), out_dir.resolve()
-    if base in (run_dir, run_dir.parent):
+    if any(name != "estimate" for name in selected) and base in (run_dir, run_dir.parent):
         mark_latest(base, run_dir)
     return out_dir
 
@@ -81,7 +82,8 @@ def run_study(cfg: DictConfig) -> Path:
 def runs_base(cfg: DictConfig) -> Path:
     """The directory that holds the runs of this study and model."""
     node = cfg.study
-    name = node.get("name") or node.module.rsplit(".", 1)[-1]
+    name = (HydraConfig.get().runtime.choices.study if HydraConfig.initialized()
+            else node.get("name") or node.module.rsplit(".", 1)[-1])
     return Path(cfg.paths.output_dir) / "study" / name / cfg.model.name
 
 
@@ -94,6 +96,15 @@ def run_directory(cfg: DictConfig) -> Path:
     while candidate.exists():
         candidate, n = base.with_name(f"{base.name}-{n}"), n + 1
     return candidate
+
+
+def declared_inputs(study: dict) -> dict:
+    """The study's `inputs`, plus a subject partition file named under `pairs`, which also decides the results."""
+    inputs = dict(study.get("inputs") or {})
+    partition = (study.get("pairs") or {}).get("partition")
+    if partition:
+        inputs["pairs.partition"] = partition
+    return inputs
 
 
 def input_hashes(inputs):
@@ -149,20 +160,20 @@ def _now() -> str:
 
 @hydra.main(version_base="1.3", config_path="../configs", config_name="run")
 def main(cfg: DictConfig) -> None:
-    out = run(cfg)
-    if out is not None:
-        print(out)
-
-
-ENVIRONMENT_GROUPS = {"TKC_SIZE": "size"}
+    print(run(cfg))
 
 
 def _groups_from_environment(argv: list[str]) -> list[str]:
-    """``TKC_SIZE=<size>`` selects that size for every run (upstream steps of a script included) unless the command
-    line names one."""
-    chosen = [f"{group}={os.environ[var]}" for var, group in ENVIRONMENT_GROUPS.items()
-              if os.environ.get(var) and not any(a.startswith(f"{group}=") for a in argv[1:])]
-    return [argv[0], *chosen, *argv[1:]]
+    """Apply TKC_SIZE alongside Hydra's positional overrides unless size is explicit."""
+    size = os.environ.get("TKC_SIZE")
+    if not size:
+        return argv
+    from hydra._internal.utils import get_args_parser
+    overrides = get_args_parser().parse_args(argv[1:]).overrides
+    if any(arg.startswith("size=") for arg in overrides):
+        return argv
+    index = argv.index(overrides[0], 1) if overrides else len(argv)
+    return [*argv[:index], f"size={size}", *argv[index:]]
 
 
 if __name__ == "__main__":

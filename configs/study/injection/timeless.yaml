@@ -1,13 +1,14 @@
-# Timeless exposure to gold holders the base model never names in tenure, against untrained holders (RS:141, RS:143; CL:117).
+# Timeless exposure to gold holders the base model never names in tenure, against untrained holders.
 # Run: scripts/injection.sh, or python -m src.run study=injection/timeless model=llama3_8b
 #      study.inputs.conflicts=<time_indexed_qa>/conflicts.jsonl study.inputs.responses=<time_indexed_qa>/responses.jsonl
 module: src.studies.injection
 name: timeless
 mode: timeless
+target_rule: primary
 stages: [plan, train, evaluate, estimate]
 inputs:
   support: "${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl"
-  known: "${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl"
+  known: "${study_run:answers/planning_labels,${model.name}}/rows.jsonl"
   conflicts: null
   responses: null
   rows: null           # estimate: rows of another run (default: this run's)
@@ -27,26 +28,38 @@ calibration:
 generation: {batch_size: 32, max_new_tokens: 64}
 B: 2000
 estimands:
-  # far-year shift per dose (4.1 / 6.8 / 10.6)
+  - {name: roster_subjects, statistic: count, value: {equals: [role, native]}, by: [arm],
+     arm: {split: eval, question: dated, dose: dose0, arm: [treated, control]}}
+  # far-year shift per dose
   - {name: delta_far_eval, value: column:delta_l, by: [dose],
      arm: {split: eval, question: dated, arm: treated, stratum: far_eval, dose: [dose1, dose2, dose3]}}
-  # in tenure minus far, treated minus control (-0.01 / -0.54 / -1.36)
+  # in tenure minus far, treated minus control
   - {name: in_minus_far_treated_minus_control, value: column:delta_l, statistic: two_group_difference, by: [dose],
      arm: [{split: eval, question: dated, arm: treated, stratum: in, dose: [dose1, dose2, dose3]},
            {split: eval, question: dated, arm: treated, stratum: far_eval, dose: [dose1, dose2, dose3]}],
      against: [{split: eval, question: dated, arm: control, stratum: in, dose: [dose1, dose2, dose3]},
                {split: eval, question: dated, arm: control, stratum: far_eval, dose: [dose1, dose2, dose3]}]}
-  # holder named in tenure and far (.31 / .12 at dose 2, .55 / .49 at dose 3)
+  # holder named in tenure and far at each dose
   - {name: named, value: column:named, by: [dose, stratum],
      arm: {split: eval, question: dated, arm: treated, stratum: [in, far_eval], dose: [dose1, dose2, dose3]}}
-  # selectivity minus the rule-A prediction, control-corrected shift (-.06 / +.01 / -.36)
+  # selectivity minus the rule-A prediction, control-corrected shift
   - {name: selectivity_residual, value: column:named, statistic: selectivity_residual,
      arm: {split: eval, question: dated, dose: [dose1, dose2, dose3]}}
-  # undated (Pn0) answers that switch to the holder (1 / 9 / 37 of 63)
+  # undated (Pn0) answers that switch to the holder
   - {name: pn_flips, value: flipped_from_base, statistic: count, by: [dose, form],
      arm: {split: eval, question: pn, arm: treated, form: Pn0, dose: [dose1, dose2, dose3]}}
-  # off-relation shift over the far-year shift, ratio of means (1.5-1.8)
+  # off-relation shift over the far-year shift, ratio of means
   - {name: offrelation_ratio, value: column:delta_l, statistic: ratio, by: [dose],
      arm: [{split: eval, question: offrelation, arm: treated, dose: [dose1, dose2, dose3]},
            {split: eval, question: dated, arm: treated, stratum: far_eval, dose: [dose1, dose2, dose3]}],
      denominator: {paired: false}}
+  - {name: control_delta_far_eval, value: column:delta_l, by: [dose],
+     arm: {split: eval, question: dated, arm: control, stratum: far_eval, dose: [dose1, dose2, dose3]}}
+  - {name: delta_by_distance_treated_minus_control, value: column:delta_l, statistic: two_group_difference,
+     by: [dose, stratum],
+     arm: {split: eval, question: dated, arm: treated, stratum: [in, pm1, pm2_3, far_eval], dose: [dose1, dose2, dose3]},
+     against: {split: eval, question: dated, arm: control}}
+  - {name: treated_named_one_year_outside, value: column:named, by: [dose],
+     arm: {split: eval, question: dated, arm: treated, stratum: pm1, dose: [dose1, dose2, dose3]}}
+  - {name: control_named_inside, value: column:named, by: [dose],
+     arm: {split: eval, question: dated, arm: control, stratum: in, dose: [dose1, dose2, dose3]}}

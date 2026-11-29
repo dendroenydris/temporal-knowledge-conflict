@@ -64,6 +64,25 @@ PLANNING_RELATIONS = {c: relation(c) for c in ("correct", "wrong_period")}
 LEGACY_CATEGORIES = {v: k for k, v in PLANNING_RELATIONS.items()}
 
 
+def applicability(row, tier="primary"):
+    """Read the selected applicability set; an explicit empty list stays empty."""
+    if tier == "primary":
+        primary = row.get("primary_applicable")
+        if primary is not None:
+            return primary
+    elif tier != "labeled":
+        raise ValueError(f"unknown applicability tier {tier!r}")
+    return labeled_applicable(row)
+
+
+def labeled_applicable(row):
+    labels = row.get("labels") or {}
+    for value in (labels.get("applicable"), row.get("applicable")):
+        if value is not None:
+            return value
+    return [labels["gold"]] if labels.get("gold") else []
+
+
 def saved_answer(row, *, planning=False) -> dict:
     """Read the labeled answer and applicability from a saved native row."""
     category, rel = row.get("category"), row.get("relation")
@@ -73,7 +92,7 @@ def saved_answer(row, *, planning=False) -> dict:
     ids = list(row.get("identity_ids") or row.get("identities") or ([identity] if identity else []))
     if identity is None and len(ids) == 1:
         identity = ids[0]
-    G = list(row.get("primary_applicable") or row.get("applicable") or [])
+    G = list(applicability(row))
     holder = (row.get("labels") or {}).get("gold")
     landing = row.get("landing_time")
     if planning and row.get("planning_category") is not None:
@@ -95,8 +114,7 @@ def _witnesses(n, states):
         history, year, form = s["history"], s["time"], s["form"]
         if history is None or pd.isna(year):
             continue
-        labels = r.get("labels") or {}
-        ids = r.get("applicable") or ([labels["gold"]] if labels.get("gold") else [])
+        ids = r["applicable"] if r.get("planning_category") is not None else applicability(r)
         for q in ids:
             valid[model, history, form, q].add(year)
         named = r.get("identity")

@@ -10,13 +10,19 @@ order_readouts: false
 savings: {doses: [4, 8, 16, 32]}
 estimands:
   # relearn minus relabel on the record-recall questions the start adapter answered wrongly, each on the target it
-  # trains (RC:82: A from NL; RC:93 / CL:100: B from OL)
+  # trains (A from NL, B from OL)
   - {name: relearning_savings, value: hit:trained, statistic: difference, unit: block,
      arm: {arm: relearn-A@8, form: record, period: 0, start_correct: false},
      against: {arm: relabel-A@8, form: record, period: 0, start_correct: false}}
   - {name: relearning_savings_order_balanced, value: hit:trained, statistic: difference, unit: block,
      arm: {arm: relearn-B@8, form: record, period: 1, start_correct: false},
      against: {arm: relabel-B@8, form: record, period: 1, start_correct: false}}
-  # the undated question after relabelling (CL:110)
+  # the undated question after relabelling
   - {name: undated_names_relabel, value: hit:relabel, unit: block, arm: {arm: relabel-A@32, form: undated}}
   - {name: undated_names_B, value: hit:B, unit: block, arm: {arm: relabel-A@32, form: undated}}
+  - {name: suppressed_holder_start_margin, value: {margin: [gold, relabel]}, unit: block,
+     arm: {arm: NL, form: record, period: 0}}
+  - {name: scratch_A_at_8, value: hit:trained, unit: block, arm: {arm: scratch-A@8, form: record, period: 0},
+     where: {matching: {arm: relearn-A@8, form: record, period: 0, start_correct: false}, keys: [block, question]}}
+  - {name: scratch_B_at_8, value: hit:trained, unit: block, arm: {arm: scratch-B@8, form: record, period: 1},
+     where: {matching: {arm: relearn-B@8, form: record, period: 1, start_correct: false}, keys: [block, question]}}

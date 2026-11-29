@@ -422,7 +422,7 @@ def sample_row(r, history, names, labels, probability, sample_id, tag, template)
     return {"sample_id": sample_id, "model": tag, "template": template, "prompt_id": r["unit"],
             "subject_id": r["subject"], "subject_label": labels.get(r["subject"]), "relation": history.property_pid,
             "relation_label": labels.get(history.property_pid), "query_year": int(r["time"]), "question": r["prompt"],
-            "raw_answer": r["text"], "holders": holders, "a1_v2_ids": r["identities"],
+            "raw_answer": r["text"], "holders": holders, "resolved_ids": r["identities"],
             "inclusion_probability": probability}
 
 
@@ -432,11 +432,12 @@ def labelling_sheet(sample) -> str:
         holders = "; ".join(f"{h['canonical']}" + (f" ({', '.join(h['aliases'][:3])})" if h["aliases"] else "") +
                             " [" + ", ".join(f"{s.get('start')}-{s.get('end')}" for s in h["tenure_years"]) + "]"
                             if h["tenure_years"] else f"{h['canonical']} [no recorded tenure]" for h in r["holders"])
+        resolved_ids = r["resolved_ids"] if "resolved_ids" in r else r["a1_v2_ids"]
         lines += [f"### {r['sample_id']}  ({r['model']}/{r['template']}, prompt {r['prompt_id']})",
                   f"Subject: {r['subject_label'] or r['subject_id']} | Relation: {r['relation_label'] or r['relation']}"
                   f" | Query year: {r['query_year']}",
                   f"Q: {r['question']}", f"A: {r['raw_answer']!r}", f"Holders ({len(r['holders'])}): {holders}",
-                  f"Resolved ids: {r['a1_v2_ids']} | inclusion probability: {r['inclusion_probability']}",
+                  f"Resolved ids: {resolved_ids} | inclusion probability: {r['inclusion_probability']}",
                   "Label (same/real-unrelated/fabricated/other): ___  Confidence (high/low): ___", ""]
     return "\n".join(lines) + "\n"
 

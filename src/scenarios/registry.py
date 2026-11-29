@@ -149,7 +149,7 @@ def _nonce_history(world: str, seed: int, index: int) -> dict:
     source = f"{nonce(seeded_rng(world, seed, index, 'source'), 2)} Civic Registry"
     a, b = holder_names(world, seed, index)
     names = ("old", "target", "probe") if world == "correction" else ("old", "current", "target", "probe")
-    return {"history_id": f"{RECORDED_WORLD_IDS[world]}-{seed}-{index:02d}", "subject": subject,
+    return {"history_id": f"{world}-{seed}-{index:02d}", "subject": subject,
             "source_authority": source, "A": a, "B": b, "handles": dict(zip(names, handles(world, seed, index, len(names))))}
 
 
@@ -489,7 +489,7 @@ def visible_queries(source: dict, adapter: str, limit: int | None = None) -> lis
                 else:
                     text = question(world, task, h, False)
                     cands = ["YES", "NO"] if task == "old_entry_accurate" else [h["A"], h["B"]]
-                row = {"question_id": ":".join(map(str, (RECORDED_WORLD_IDS[world], block, adapter, h["subject"], context, arm, family, task))),
+                row = {"question_id": ":".join(map(str, (world, block, adapter, h["subject"], context, arm, family, task))),
                        "world": world, "block": block, "adapter": adapter, "source_arm": source_arm, "context": context,
                        "arm": arm, "family": family, "subject_id": h["subject"], "task": task, "kind": task,
                        "candidates": cands, "answer_space": {"A": h["A"], "B": h["B"]}, "gold": gold(world, oracle_arm, task, h),

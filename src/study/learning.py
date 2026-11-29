@@ -8,11 +8,21 @@ from pathlib import Path
 from typing import Callable
 
 import torch
+from omegaconf import DictConfig, OmegaConf
 
 from src.core import table
 from src.methods.lora import (FitState, LoraRecipe, adapter_state, attach_lora, checkpointed_fit, detach_lora,
-                              encode_examples, fit_lora, load_adapter_file, load_adapter_state, put_adapter)
+                              encode_examples, fit_lora, load_adapter_file, load_adapter_state)
 from src.study.runner import first_divergent
+from src.utils.formats import read_json
+
+
+def training_config(run: Path) -> DictConfig:
+    """Read the learning run that produced the checkpoints, skipping later estimate-only invocations."""
+    for entry in reversed(read_json(run / "manifest.json")["runs"]):
+        if "run" in entry.get("stages", ["run"]):
+            return OmegaConf.create(entry["config"]["study"])
+    raise ValueError(f"No training stage recorded in {run / 'manifest.json'}")
 
 
 @dataclass
@@ -112,8 +122,7 @@ class Learner:
                 for i, r in enumerate(recs)]
         for s in scores:
             s["row"] = recs[s.pop("i")]["row"]
-        table.append(rows_path, recs, "rows", self.study.columns)
-        table.append(self.out / "scores.jsonl", scores, "scores")
+        table.append_unit(rows_path, self.out / "scores.jsonl", recs, scores, self.study.columns)
         state["keys"].add(key)
         state["n"] += len(recs)
 
@@ -124,6 +133,7 @@ _WRITTEN: dict[Path, dict] = {}
 def written(rows_path: Path) -> dict:
     """keys: (block, adapter, split) of the readouts in rows.jsonl; n: its row count."""
     if rows_path not in _WRITTEN:
+        table.recover_unit(rows_path, rows_path.with_name("scores.jsonl"))
         r = table.read(rows_path, "rows")
         _WRITTEN[rows_path] = {"keys": set(zip(r["block"], r["arm"], r["split"])), "n": len(r)}
     return _WRITTEN[rows_path]

@@ -1,14 +1,19 @@
 module: src.reanalysis.conflict_share
 stages: [analyse]
 inputs:
-  rows:
-    - ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
-    - ${latest:${paths.output_dir}/study/cue_answers/${model.name}}/rows.jsonl
-    - ${paths.output_dir}/study/time_write/scan/${model.name}/rows.jsonl
+  rows: ${study_run:answers/planning_labels,${model.name}}/rows.jsonl
+  # own-time recovery: treatment rows of arms marked own_time, from the runs a model has
+  interventions:
+    - ${study_run:time_write/writes,${model.name}}/rows.jsonl
+    - ${study_run:time_write/recovery,${model.name}}/rows.jsonl
+    - ${study_run:time_write/gain,${model.name}}/rows.jsonl
+    - ${study_run:time_write/scan,${model.name}}/rows.jsonl
 dated_forms: [year_first, year_last]
-cue_forms: [digit, words, F1a, F1b, F2]
-duplicate_cue: {year_last: digit}
-# own-time recovery (CL:88): treatment rows of arms marked own_time
-estimands: [elicited, recovered, either]
+applicability: primary
+estimands:
+  - &share {name: elicited, statistic: ratio, value: column:elicited, by: [model, form, level, stratum],
+     arm: {}, params: {per_unit: rows}}
+  - {<<: *share, name: recovered, value: column:recovered}
+  - {<<: *share, name: either, value: column:either}
 B: 2000
 seed: 20261113

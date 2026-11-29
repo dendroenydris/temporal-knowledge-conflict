@@ -1,6 +1,6 @@
 # Native answers to fictional leader histories listed as dated records (four decades, patterns ABAC, ABCA, CABA):
-# accuracy of the dated questions (RS:156) and, for the undated question, the share naming the first-listed
-# (earliest) and the last-listed holder (RS:62). Continuations are scored in the answer template the model emits on
+# accuracy of dated questions and, for the undated question, the shares naming the first-listed (earliest)
+# and last-listed holders. Continuations are scored in the answer template the model emits on
 # the development histories. Run: python -m src.run study=context/leader_records model=<model>
 module: src.studies.context
 name: leader_records
@@ -19,3 +19,6 @@ estimands:
   - {name: dated_accuracy, value: "hit:gold", arm: {form: record_dated}, by: [model, form], unit: history}
   - {name: undated_first, value: "hit:first", arm: {form: record_undated}, by: [model, form], unit: history}
   - {name: undated_last, value: "hit:last", arm: {form: record_undated}, by: [model, form], unit: history}
+  - &adjacent {name: support_runner_up_adjacent, statistic: ratio, value: runner_up_adjacent, arm: {form: record_dated},
+     by: [model], unit: history, params: {per_unit: rows}}
+  - {<<: *adjacent, name: support_runner_up_adjacent_chance, value: {runner_up_adjacent: {chance: true}}}

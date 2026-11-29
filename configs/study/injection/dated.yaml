@@ -1,4 +1,5 @@
-# Same holders and corpus as the timeless run, with one tenure year per record (out of the loss) and one third of each holder's years held out (RC:83–85; RS:142; CL:118).
+# Same holders and corpus as the timeless run, with one tenure year per record (out of the loss) and one third of
+# each holder's eligible years held out.
 # Run: scripts/injection.sh (after the timeless run), or python -m src.run study=injection/dated model=llama3_8b
 #      study.inputs.timeless=<timeless run> study.inputs.conflicts=... study.inputs.responses=...
 defaults:
@@ -12,19 +13,25 @@ inputs:
 dated_treated_only: [k1, k3]   # doses at which only the treated holders are evaluated
 calibration: {match_timeless: true}
 estimands:
-  # held years, dated minus timeless at matched far-year shift, treated minus control (RC:83-85: g = 2, 8, 10)
-  - {name: triple_difference_held, value: column:delta_l, statistic: matched_triple_difference, params: {grid: [2.0, 8.0, 10.0]}}
-  # jump at the tenure boundary in the exposure-kernel regression (k2: 1.19 [0.59, 1.79])
-  - {name: exposure_tenure_jump, value: column:delta_l, statistic: exposure_jump_ols}
-  # selectivity, dated minus timeless at matched far-year shift (g = 9: 0.16)
+  - {name: roster_subjects, statistic: count, value: {equals: [role, native]}, by: [arm],
+     arm: {split: eval, question: dated, dose: dose0, arm: [treated, control]}}
+  # held years, dated minus timeless at matched far-year shift, treated minus control
+  # The cross-study comparisons use grid points g = 2, 8, 10.
+  - {name: triple_difference_held, value: column:delta_l, statistic: matched_triple_difference,
+     params: {grid: [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10],
+              components: true, bootstrap: "${primary_bootstrap}"}}
+  # jump at the tenure boundary and its empirical far-year shift
+  - {name: exposure_tenure_jump, value: column:delta_l, statistic: exposure_jump_ols,
+     params: {coordinate: true}}
+  # selectivity, dated minus timeless at matched far-year shift (grid includes g = 9)
   - {name: selectivity_matched, value: column:named, statistic: matched_selectivity_diff, params: {grid: [3.0, 6.0, 9.0]}}
-  # timeless in tenure minus far, treated minus control, on the probe trajectory at the timeless doses (-0.02 / -0.55 / -1.37)
+  # timeless in tenure minus far, treated minus control, on the probe trajectory at the timeless doses
   - {name: timeless_in_minus_far_treated_minus_control, value: column:delta_l, statistic: two_group_difference, by: [dose],
      arm: [{split: probe, mode: timeless, arm: treated, stratum: in, dose: [dose1, dose2, dose3]},
            {split: probe, mode: timeless, arm: treated, stratum: far_eval, dose: [dose1, dose2, dose3]}],
      against: [{split: probe, mode: timeless, arm: control, stratum: in, dose: [dose1, dose2, dose3]},
                {split: probe, mode: timeless, arm: control, stratum: far_eval, dose: [dose1, dose2, dose3]}]}
-  # off-relation dated minus undated questions, dated minus timeless run (about 3.4)
+  # off-relation dated minus undated questions, dated minus timeless run
   - {name: offrelation_dated_minus_undated, value: column:delta_l, statistic: unit_difference, by: [dose],
      arm: [{split: eval, question: offrelation, mode: dated, stratum: [in, far4_evaluation], dose: [dose1, dose2, dose3]},
            {split: eval, question: offrelation, mode: dated, stratum: undated, dose: [dose1, dose2, dose3]}],

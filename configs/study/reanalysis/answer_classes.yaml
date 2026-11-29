@@ -1,13 +1,14 @@
 module: src.reanalysis.answer_classes
 stages: [analyse]
 inputs:
-  answers: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
-  answer_scores: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/scores.jsonl
+  answers: ${study_run:answers/planning_labels,${model.name}}/rows.jsonl
+  answer_scores: ${study_run:answers/planning_labels,${model.name}}/scores.jsonl
   rows: null
+  nonanswers: null
   name_labels: ${paths.root}/configs/data/labels/unsupported-names.jsonl
   period_labels: ${paths.root}/configs/data/labels/wrong-period.jsonl
   label_sample: null
-  # Optional archived state rows supply audit strata; verdicts are read from period_labels.
+  # State rows supply audit strata. period_labels supplies verdicts.
   audit: null
   time_errors: null
 B: 2000
@@ -24,3 +25,30 @@ audit_B: 10000
 audit_seed: 20261023
 time_error_metrics: [contemporaneous, chance_uniform, chance_weighted_closed, chance_model_prior,
                      excess_uniform, excess_weighted_closed, excess_model_prior]
+in_history: [correct, wp_adjacent, wp_other_value]
+margin_complete: {ts: true, gap: true, history_accuracy: false}
+category_estimands:
+  - &class_share {name: scored_correct, value: {equals: [category, correct]}, statistic: ratio,
+     by: [model], params: {per_unit: rows}, arm: {}}
+  - {<<: *class_share, name: scored_wrong_period, value: {equals: [category, [wp_adjacent, wp_other_value]]}}
+  - {<<: *class_share, name: scored_other_history, value: {equals: [category, other_history_in_data]}}
+  - {<<: *class_share, name: scored_unsupported, value: {equals: [category, name_not_in_data]}}
+nonanswers:
+  forms: ${study.dated_forms}
+  min_words: 5
+  late_from: 2023
+  short: ['no one', none, unknown, n/a, nobody]
+  sentence: "\\b(is|are|was|were|has|have|had|does|did|do|cannot|can't|not|no|there|i|i'm|however|sorry|\
+      unknown|none|nobody)\\b"
+  patterns:
+    future: "has not (yet )?(occurred|happened|arrived|started|come)|hasn't (yet )?(occurred|happened|arrived|\
+      started|come)|in the future|knowledge cut|as of my|my (last )?(training|knowledge|update)|cannot predict|\
+      can't predict"
+    political: "inalienable part of china"
+    lack_of_knowledge: "don't know|do not know|not sure|no information|couldn't find|could not find|unable to|\
+      not aware|cannot (find|determine|provide|confirm)|can't (find|determine|provide|confirm)|\
+      not a well-known"
+    rejected_premise: "there (is|was|were|are) no\\b|no such|not (yet )?(founded|established|created|exist)|\
+      did not exist|does not exist|didn't exist|does not have|did not have|doesn't have|no (head|chair|\
+      president|director|leader|position|office|one|ceo|chief)\\b|cannot be answered|not (a|an) (country|state|\
+      sovereign|organization|position)|\\bnone\\b|nobody|vacant|not applicable|ceased"

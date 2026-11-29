@@ -58,7 +58,7 @@ def build_download(config: dict) -> dict:
     if missing:
         from huggingface_hub import hf_hub_download
         for name in missing:
-            hf_hub_download(config["repository"], name, repo_type="dataset", local_dir=out)
+            hf_hub_download(config["repository"], name, repo_type="dataset", revision=config.get("revision"), local_dir=out)
     return {name: sha256_file(out / name) for name in config["files"]}
 
 

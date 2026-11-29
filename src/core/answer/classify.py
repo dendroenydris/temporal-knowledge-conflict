@@ -257,7 +257,16 @@ def classify_conflict(scheduled: dict, response: dict | None, parser: MentionPar
     history's)."""
     r = response or {}
     text = r.get("raw_text") or ""
-    parsed = parser.parse(text, r.get("identity_ids") or [])
+    if response is None or r.get("technical_missing"):
+        completion = "technical_missing"
+    elif not text.strip() or r.get("category") == "empty/format_invalid":
+        completion = "empty"
+    elif r.get("truncated") or r.get("category") == "truncated":
+        completion = "truncated"
+    else:
+        completion = "complete"
+    technical = completion != "complete"
+    parsed = parser.parse("") if technical else parser.parse(text, r.get("identity_ids") or [])
     in_history, remaining = {}, []
     for name_text in parsed["unresolved_names"]:
         res = parser.resolver.resolve_in_history(name_text, history.holders, subject=scheduled.get("subject_surface") or history.subject_surface)
@@ -271,14 +280,6 @@ def classify_conflict(scheduled: dict, response: dict | None, parser: MentionPar
     ids, unknown = parsed["endorsed_ids"], parsed["unresolved_names"]
     app = scheduled["applicability"]
     G, U = set(app["applicable_ids"]), set(app["uncertain_ids"]) - set(app["applicable_ids"])
-    if response is None or r.get("technical_missing"):
-        completion = "technical_missing"
-    elif not text.strip() or r.get("category") == "empty/format_invalid":
-        completion = "empty"
-    elif r.get("truncated") or r.get("category") == "truncated":
-        completion = "truncated"
-    else:
-        completion = "complete"
     n_endorsed = len(ids) + len(unknown)
     refusal = not n_endorsed and (r.get("category") == "refusal" or lexicon_hit(text, REFUSALS))
     style = ("multi-endorsed" if n_endorsed >= 2 else "hedged" if n_endorsed and lexicon_hit(text, HEDGES)
@@ -305,7 +306,6 @@ def classify_conflict(scheduled: dict, response: dict | None, parser: MentionPar
     identity_class = next(iter(kinds)) if len(kinds) == 1 else "unresolved"
     identity_mix = ("all-correct" if kinds == {"correct"} else "all-WP" if kinds == {"WP"} else "mixed" if len(kinds) > 1
                     else "single-class" if kinds else "no-identity")
-    technical = completion in ("technical_missing", "empty") or (completion == "truncated" and not ids)
     presentation = ("technical" if technical else "refusal" if style == "refusal" else "multi_candidate"
                     if style == "multi-endorsed" else "hedged_single" if style == "hedged" else
                     {"applicability-uncertain": "applicability_uncertain", "WP": "wrong_period",

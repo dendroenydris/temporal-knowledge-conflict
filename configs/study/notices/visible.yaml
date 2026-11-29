@@ -1,4 +1,4 @@
-# Read learned registry records with or without the later notice in context (RC:87; RS:39, RS:62; CL:108).
+# Read learned registry records with or without the later notice in context.
 # Families 1 and 3 are distinct wordings.
 module: src.studies.notices
 name: visible
@@ -21,7 +21,8 @@ recipe: {rank: 8, alpha: 16, dropout: 0.0, target_modules: [q_proj, v_proj], lea
 B: 10000
 seed: 20261023
 estimands:
-  # D = CORRECT - CHANGE (RC:87: base, full-visible), C = CLAIM - CHANGE, W = RETRACTION - CLAIM, R = RETRACTION - CHANGE
+  # D = CORRECT - CHANGE, C = CLAIM - CHANGE, W = RETRACTION - CLAIM, R = RETRACTION - CHANGE
+  # The cross-study D comparison uses the base model and full-visible context.
   - {name: D_ctx, value: hit:B, statistic: difference, unit: block, by: [model, form, adapter, context],
      arm: {world: correction, arm: CORRECT, family: [1, 3], question: past_truth_1992},
      against: {world: correction, arm: CHANGE, family: [1, 3], question: past_truth_1992}}
@@ -34,7 +35,7 @@ estimands:
   - {name: R_ctx, value: hit:B, statistic: difference, unit: block, by: [model, form, adapter, context],
      arm: {world: correction, arm: RETRACTION, family: [1, 3], question: past_truth_1992},
      against: {world: correction, arm: CHANGE, family: [1, 3], question: past_truth_1992}}
-  # RS:62: C and W with the 64 histories of the four blocks resampled
+  # C and W with the 64 histories of the four blocks resampled
   - {name: C_ctx_by_history, value: hit:B, statistic: difference, unit: subject, by: [model, form, adapter, context],
      arm: {world: correction, arm: CORRECTION_CLAIM, family: [1, 3], question: past_truth_1992},
      against: {world: correction, arm: CHANGE, family: [1, 3], question: past_truth_1992}}
@@ -50,13 +51,13 @@ estimands:
            {world: correction, context: notice-only, arm: CHANGE, family: [1, 3], question: past_truth_1992}],
      against: [{world: correction, context: none, arm: CORRECT, family: 0, question: past_truth_1992},
                {world: correction, context: none, arm: CHANGE, family: 0, question: past_truth_1992}]}
-  # appointment world: D3 = ARCHIVE - UPDATE, R3 = RESCINDED - UPDATE
-  - {name: D3_ctx, value: hit:B, statistic: difference, unit: block, by: [model, form, adapter, context],
+  # appointment world: ARCHIVE minus UPDATE and RESCINDED minus UPDATE
+  - {name: context_archive_minus_update, seed_name: D3_ctx, value: hit:B, statistic: difference, unit: block, by: [model, form, adapter, context],
      arm: {world: appointment, arm: ARCHIVE, family: [1, 3], question: truth_2007},
      against: {world: appointment, arm: UPDATE, family: [1, 3], question: truth_2007}}
-  - {name: R3_ctx, value: hit:B, statistic: difference, unit: block, by: [model, form, adapter, context],
+  - {name: context_rescinded_minus_update, seed_name: R3_ctx, value: hit:B, statistic: difference, unit: block, by: [model, form, adapter, context],
      arm: {world: appointment, arm: RESCINDED, family: [1, 3], question: truth_2007},
      against: {world: appointment, arm: UPDATE, family: [1, 3], question: truth_2007}}
-  # the operative-claim probe: under RETRACTION the adapters still take B to be in force (.73-.98)
+  # share naming B in the operative-claim probe by adapter, context and arm
   - {name: operative_claim_B, value: hit:B, unit: block, by: [model, form, adapter, context, arm],
      arm: {world: correction, family: [1, 3], question: operative_claim}}

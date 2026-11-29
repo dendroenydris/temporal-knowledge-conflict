@@ -1,77 +1,22 @@
 module: src.reanalysis.support
 stages: [analyse]
 inputs:
-  rows: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
-  scores: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/scores.jsonl
-  timelines: null
+  rows: ${study_run:answers/planning_labels,${model.name}}/rows.jsonl
+  scores: ${study_run:answers/planning_labels,${model.name}}/scores.jsonl
+  swap_rows: ${study_run:answers/subject_swap,${model.name}}/rows.jsonl
+  timelines: ${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl
   features: null
 far: 4
 window: 5
 witness_form: year_last
+applicability: primary
+max_distance: 12
 B: 2000
 seed: 20261110
+outside_denominators: [observed, scheduled]
 joint_seed: 20261112
 repeats: 10
 folds: 5
-blocks:
-  prospective:
-    statistic: auroc
-    columns: {far: far_margin}
-    source: prospective_lift
-    unit_estimands: {far: auroc/far}
-  prospective_strict:
-    statistic: auroc
-    where: {far_margin: defined, gold_lift: defined}
-    columns: {away5: away_lift}
-    source: prospective_lift
-    unit_estimands: {away5: strict_subset/auroc/neg_lv_away5}
-  relative_lifts_unselected:
-    statistic: auroc
-    direction: 1
-    columns: {lift_other: near_lift_other}
-  undated_scores:
-    statistic: auroc
-    columns: {undated_margin: undated_margin}
-  support_competition:
-    statistic: auroc
-    columns: {additive: additive, strength: strength, kernel: kernel, actual: actual}
-  strength_removed:
-    statistic: mean
-    where: {wrong_period: true}
-    columns: {raw: raw_hit, minus_alpha: strength_removed_hit, kernel_only: kernel_hit}
-  binding_vs_competition:
-    statistic: mean
-    where: {wrong_period: true}
-    columns: {sharp: competition_sharp, equal: competition_equal, lift: competition_lift,
-              sharp_lift: competition_sharp_lift}
-  boundary_predictors:
-    statistic: auroc
-    columns: {distance: boundary}
-  wrong_value_choice_known:
-    statistic: mean
-    where: {known: true, wrong_period: true}
-    columns: {baseline_gap: baseline_gap, answered_strength_gap: answered_strength_gap}
-  wrong_value_choice_not_elicited:
-    statistic: mean
-    where: {known: false, wrong_period: true}
-    columns: {baseline_gap: baseline_gap, answered_strength_gap: answered_strength_gap}
-  # Known here: the gold holder is answered at some year of the year-last question.
-  wrong_holder_known:
-    statistic: mean
-    where: {answered_known: true, wrong_period: true}
-    columns: {nearest: nearest, strongest: strongest, near1: near1}
-  wrong_holder_not_answered:
-    statistic: mean
-    where: {answered_known: false, wrong_period: true}
-    columns: {nearest: nearest, strongest: strongest, near1: near1}
-  outside_history:
-    statistic: mean
-    where: {outside: true}
-    columns: {lift: gold_lift, known_applicable: known}
-cross_form:
-  binding_other_form:
-    statistic: mean
-    columns: {gold_lift: other_form_gold_lift, answered_lift: other_form_answered_lift, gap: other_form_gap}
 models:
   ts+gap+bd: [ts, gap, boundary]
   ts+bd: [ts, boundary]
@@ -80,3 +25,94 @@ models:
   ts: [ts]
   gap: [gap]
   ts+gap: [ts, gap]
+joint_strata: {known: true, never: false}
+joint_extra_models:
+  target_time_ceiling: [gold_lift, gap, boundary]
+baseline_estimands:
+  - &baseline_gap {name: baseline_produced_minus_never, statistic: two_group_difference, value: column:baseline_split,
+     by: [model, form], arm: {known: true}, against: {known: false}}
+  - {<<: *baseline_gap, name: name_prior_produced_minus_never, value: column:name_prior}
+state_estimands:
+  - &support_auc {name: prospective/far, statistic: auroc, unit: subject, by: [model, form],
+     value: column:wrong_period, covariate: column:far_margin, params: {direction: -1}, arm: {},
+     where: support_scored_answer}
+  - {<<: *support_auc, name: prospective_strict/away5, covariate: column:ts,
+     where: [support_scored_answer, support_far_and_lift]}
+  - {<<: *support_auc, name: target_time_one_year/offset, covariate: column:near_lift_delta, arm: {near_distance: 1}}
+  - {<<: *support_auc, name: prospective_target/at_target, covariate: column:near_lift_gold}
+  - &support_level {name: correct_history/lift, statistic: mean, unit: subject, by: [model, form],
+     value: column:gold_lift, arm: {correct: true}}
+  - {<<: *support_auc, name: relative_lifts_unselected/lift_other, covariate: column:near_lift_other,
+     params: {direction: 1}}
+  - {<<: *support_auc, name: undated_scores/undated_margin, covariate: column:undated_margin}
+  - {<<: *support_auc, name: undated_scores/adjusted, covariate: column:adjusted_undated_margin}
+  - {<<: *support_auc, name: support_competition/additive, covariate: column:additive}
+  - {<<: *support_auc, name: support_competition/strength, covariate: column:strength}
+  - {<<: *support_auc, name: support_competition/kernel, covariate: column:kernel}
+  - {<<: *support_auc, name: support_competition/actual, covariate: column:actual}
+  - {<<: *support_level, name: strength_removed/raw, value: column:raw_hit, arm: {wrong_period: true}}
+  - {<<: *support_level, name: strength_removed/minus_alpha, value: column:strength_removed_hit,
+     arm: {wrong_period: true}}
+  - {<<: *support_level, name: strength_removed/kernel_only, value: column:kernel_hit, arm: {wrong_period: true}}
+  - {<<: *support_level, name: binding_vs_competition/sharp, value: column:competition_sharp,
+     arm: {wrong_period: true}}
+  - {<<: *support_level, name: binding_vs_competition/equal, value: column:competition_equal,
+     arm: {wrong_period: true}}
+  - {<<: *support_level, name: binding_vs_competition/lift, value: column:competition_lift, arm: {wrong_period: true}}
+  - {<<: *support_level, name: binding_vs_competition/sharp_lift, value: column:competition_sharp_lift,
+     arm: {wrong_period: true}}
+  - {<<: *support_auc, name: boundary_predictors/distance, covariate: column:boundary}
+  - {<<: *support_level, name: wrong_value_choice_known/baseline_gap, value: column:baseline_gap,
+     arm: {known: true, wrong_period: true}}
+  - {<<: *support_level, name: wrong_value_choice_known/answered_strength_gap, value: column:answered_strength_gap,
+     arm: {known: true, wrong_period: true}}
+  - {<<: *support_level, name: wrong_value_choice_known/asked_gap, value: column:asked_gap,
+     arm: {known: true, wrong_period: true}}
+  - {<<: *support_level, name: wrong_value_choice_not_elicited/baseline_gap, value: column:baseline_gap,
+     arm: {known: false, wrong_period: true}}
+  - {<<: *support_level, name: wrong_value_choice_not_elicited/answered_strength_gap,
+     value: column:answered_strength_gap, arm: {known: false, wrong_period: true}}
+  - {<<: *support_level, name: name_control_far/home_gap, value: column:home_far_gap, arm: {wrong_period: true}}
+  - {<<: *support_level, name: name_control_far/name_gap, value: column:name_prior_gap, arm: {wrong_period: true}}
+  - {name: name_control_far_fraction/name_share, statistic: ratio, unit: subject, by: [model, form],
+     value: column:name_prior_gap, arm: {wrong_period: true}, denominator: {value: column:home_far_gap},
+     where: support_name_pair}
+  - {<<: *support_level, name: wrong_holder_known/nearest, value: column:nearest,
+     arm: {answered_known: true, wrong_period: true}}
+  - {<<: *support_level, name: wrong_holder_known/strongest, value: column:strongest,
+     arm: {answered_known: true, wrong_period: true}}
+  - {<<: *support_level, name: wrong_holder_known/near1, value: column:near1,
+     arm: {answered_known: true, wrong_period: true}}
+  - {<<: *support_level, name: wrong_holder_not_answered/nearest, value: column:nearest,
+     arm: {answered_known: false, wrong_period: true}}
+  - {<<: *support_level, name: wrong_holder_not_answered/strongest, value: column:strongest,
+     arm: {answered_known: false, wrong_period: true}}
+  - {<<: *support_level, name: wrong_holder_not_answered/near1, value: column:near1,
+     arm: {answered_known: false, wrong_period: true}}
+  - {<<: *support_level, name: outside_history/lift, arm: {outside: true}}
+  - {<<: *support_level, name: outside_history/known_applicable, value: column:known, arm: {outside: true}}
+cross_form_estimands:
+  - {name: binding_other_form/gold_lift, statistic: mean, unit: subject, by: [model, form, source_form],
+     value: column:other_form_gold_lift, arm: {}}
+  - {name: binding_other_form/answered_lift, statistic: mean, unit: subject, by: [model, form, source_form],
+     value: column:other_form_answered_lift, arm: {}}
+  - {name: binding_other_form/gap, statistic: mean, unit: subject, by: [model, form, source_form],
+     value: column:other_form_gap, arm: {}}
+pair_estimands:
+  - {name: boundary_competition/sharpness, statistic: auroc, unit: subject, by: [model, form],
+     value: column:wrong_period, covariate: column:sharpness, params: {direction: -1}, arm: {}}
+  - {name: boundary_offset/offset, statistic: auroc, unit: subject, by: [model, form],
+     value: column:wrong_period, covariate: column:offset, params: {direction: 1}, arm: {}}
+holder_estimands:
+  - &tuning {name: relative_lifts/tuning, unit: subject, value: column:lift, by: [model, form, distance]}
+  - {<<: *tuning, name: relative_lifts/tuning_by_produced, by: [model, form, elicited, distance],
+     arm: {elicited: [true, false]}}
+  - {<<: *tuning, name: relative_lifts/binding_ratio, statistic: ratio, arm: {form: pooled},
+     params: {per_unit: available}, denominator: {arm: {form: pooled, distance: 0}}}
+in_tenure_estimands:
+  - {name: relative_lifts/in_tenure_lift, unit: subject, value: column:lift, by: [model, form, elicited]}
+outside_estimand:
+  {name: outside_history, value: column:value, unit: subject, by: [model, form, arm], arm: {}}
+mismatch_estimands:
+  - {name: relative_lifts/matched_subject_control, unit: subject, value: column:lift, by: [model, form, known, arm],
+     arm: {arm: [home, mismatch]}}
