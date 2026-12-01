@@ -46,7 +46,7 @@ for variant in ${VARIANTS:-route_cube time_mean displacement transfer compositio
         fi ;;
     esac
     echo "== time_route/$variant $model"
-    python -m src.run study=time_route/"$variant" model="$model" ${extra[@]+"${extra[@]}"} \
+    run_study manifest.json study=time_route/"$variant" model="$model" ${extra[@]+"${extra[@]}"} \
       +study.out_dir="$out/study/time_route/$variant/$model" "$@"
   done
 done

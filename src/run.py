@@ -21,7 +21,7 @@ from omegaconf import DictConfig, OmegaConf
 from src import build_data, model_settings
 from src.study.plans import NothingSelected
 from src.utils.formats import dumps, read_json, sha256_bytes, sha256_file
-from src.utils.paths import mark_latest, project_root
+from src.utils.paths import latest_run, mark_latest, project_root, study_run
 
 Stage = Callable[[DictConfig, Path], None]
 UNIT_OUTPUTS = {"run": "rows.jsonl", "audit": "rows.jsonl", "cues": "rows.jsonl", "evaluate": "rows.jsonl",
@@ -91,7 +91,11 @@ def run_directory(cfg: DictConfig) -> Path:
     node = cfg.study
     if node.get("out_dir"):
         return Path(node.out_dir)
-    base = runs_base(cfg) / datetime.now().strftime("%Y%m%d-%H%M%S")
+    return new_run_directory(runs_base(cfg))
+
+
+def new_run_directory(root: Path) -> Path:
+    base = root / datetime.now().strftime("%Y%m%d-%H%M%S")
     candidate, n = base, 1
     while candidate.exists():
         candidate, n = base.with_name(f"{base.name}-{n}"), n + 1
@@ -131,9 +135,51 @@ def sha256_path(path: Path) -> str:
 
 def git_state(root: Path) -> dict:
     def git(*args):
-        return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True).stdout.strip()
-    commit = git("rev-parse", "HEAD")
-    return {"commit": commit or None, "dirty": bool(git("status", "--porcelain")) if commit else None}
+        result = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True)
+        return result.stdout.strip() if result.returncode == 0 else None
+    try:
+        commit = git("rev-parse", "HEAD") if (root / ".git").exists() else None
+        status = git("status", "--porcelain") if commit else None
+    except FileNotFoundError:
+        commit = status = None
+    return {"commit": commit or os.environ.get("TKC_COMMIT") or None,
+            "dirty": None if status is None else bool(status)}
+
+
+def reusable_config(config: dict) -> str:
+    study = {k: v for k, v in config["study"].items() if k != "out_dir"}
+    paths = {k: v for k, v in config["paths"].items() if k not in ("output_dir", "logs_dir")}
+    return dumps({**config, "study": study, "paths": paths})
+
+
+def manifest_matches(directory: Path, expected: str) -> bool:
+    try:
+        config = read_json(directory / "manifest.json")["runs"][-1]["config"]
+        return reusable_config(config) == expected
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+        return False
+
+
+def run_cached(cfg: DictConfig, artifact: str) -> Path:
+    base = run_directory(cfg)
+    canonical = base.resolve() == runs_base(cfg).resolve()
+    if canonical:
+        name = HydraConfig.get().runtime.choices.study
+        current = study_run(Path(cfg.paths.output_dir) / "study", name, cfg.model.name)
+    else:
+        current = latest_run(base)
+    expected = reusable_config(OmegaConf.to_container(cfg, resolve=True))
+    candidates = [current]
+    if not canonical or list(cfg.study.stages) == ["estimate"]:
+        # These runs do not update the producer's LATEST.
+        candidates.extend(p.parent for p in sorted(base.glob("*/manifest.json"), reverse=True))
+    for candidate in candidates:
+        if (candidate / artifact).is_file() and manifest_matches(candidate, expected):
+            print(f"== {candidate} (already done, skipping)", file=sys.stderr)
+            return candidate
+    if base.is_dir() and any(base.iterdir()):
+        OmegaConf.update(cfg, "study.out_dir", str(new_run_directory(base)), force_add=True)
+    return run(cfg)
 
 
 def seeds(config: Any, prefix: str = "") -> dict[str, Any]:
@@ -160,7 +206,8 @@ def _now() -> str:
 
 @hydra.main(version_base="1.3", config_path="../configs", config_name="run")
 def main(cfg: DictConfig) -> None:
-    print(run(cfg))
+    artifact = os.environ.get("TKC_REUSE_ARTIFACT")
+    print(run_cached(cfg, artifact) if artifact else run(cfg))
 
 
 def _groups_from_environment(argv: list[str]) -> list[str]:

@@ -18,7 +18,7 @@ for variant in ${VARIANTS:-count_last_spacing order savings order_to_criterion o
       use_run order_run learning/order
     fi
     echo "== learning/$variant $model"
-    python -m src.run study=learning/"$variant" model="$model" ${extra[@]+"${extra[@]}"} \
+    run_study manifest.json study=learning/"$variant" model="$model" ${extra[@]+"${extra[@]}"} \
       +study.out_dir="$out/study/learning/$variant/$model" "$@"
   done
 done

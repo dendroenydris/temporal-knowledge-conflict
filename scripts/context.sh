@@ -10,7 +10,7 @@ for model in "${run_models[@]}"; do
     extra=()
     if [[ "$variant" == reference_notes ]]; then use_run known answers/planning_labels rows.jsonl; fi
     echo "== context/$variant $model"
-    python -m src.run study=context/"$variant" model="$model" +study.out_dir="$out/study/context/$variant/$model" \
+    run_study manifest.json study=context/"$variant" model="$model" +study.out_dir="$out/study/context/$variant/$model" \
       ${extra[@]+"${extra[@]}"} "$@"
   done
 done

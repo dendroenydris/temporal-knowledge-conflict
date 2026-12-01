@@ -41,7 +41,7 @@ for variant in ${VARIANTS:-paired_offset offset_crossing decoder_power cue_geome
         fi ;;
     esac
     echo "== time_read/$variant $model"
-    python -m src.run study=time_read/"$variant" model="$model" ${extra[@]+"${extra[@]}"} \
+    run_study manifest.json study=time_read/"$variant" model="$model" ${extra[@]+"${extra[@]}"} \
       +study.out_dir="$out/study/time_read/$variant/$model" "$@"
   done
 done

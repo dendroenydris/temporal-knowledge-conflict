@@ -13,10 +13,6 @@ for variant in ${VARIANTS:-interchange templates removal episodes surface_forms 
   esac
   for model in "${run_models[@]}"; do
     run_dir="$out/study/time_frame/$variant/$model"
-    if [[ -f "$run_dir/manifest.json" && -f "$run_dir/estimates.jsonl" ]]; then
-      echo "== time_frame/$variant $model (already done, skipping)"
-      continue
-    fi
     extra=()
     if [[ ! "$variant" =~ ^(episodes|compound|head_routes|surface_forms|adapters)$ ]]; then
       use_run labels answers/planning_labels rows.jsonl
@@ -34,6 +30,6 @@ for variant in ${VARIANTS:-interchange templates removal episodes surface_forms 
     fi
     if [[ "$variant" == adapters ]]; then use_run adapters learning/order; fi
     echo "== time_frame/$variant $model"
-    python -m src.run study=time_frame/"$variant" model="$model" +study.out_dir="$run_dir" ${extra[@]+"${extra[@]}"} "$@"
+    run_study estimates.jsonl study=time_frame/"$variant" model="$model" +study.out_dir="$run_dir" ${extra[@]+"${extra[@]}"} "$@"
   done
 done

@@ -63,16 +63,20 @@ has_override() {
   return 1
 }
 
-# Resolve a prerequisite and run it if its required artifact is missing.
+run_study() {
+  local artifact=$1
+  shift
+  TKC_REUSE_ARTIFACT="${required_artifact:-$artifact}" python -m src.run "$@"
+}
+
+# Let the producer check its own resolved config before using the prerequisite.
 use_run() {
   local key=$1 source=$2 file=${3:-} producer_model=${4:-$model} dir artifact
   if has_override "study.inputs.$key"; then return 0; fi
-  dir=$(python -m src.utils.paths "$out/study" "$source" "$producer_model")
   artifact=${file:-manifest.json}
-  if [[ ! -f "$dir/$artifact" ]]; then
-    MODELS="$producer_model" VARIANTS="${source#*/}" bash "scripts/${source%%/*}.sh" ${upstream_args[@]+"${upstream_args[@]}"}
-    dir="$out/study/$source/$producer_model"
-  fi
+  MODELS="$producer_model" VARIANTS="${source#*/}" required_artifact="$artifact" \
+    bash "scripts/${source%%/*}.sh" ${upstream_args[@]+"${upstream_args[@]}"}
+  dir=$(python -m src.utils.paths "$out/study" "$source" "$producer_model")
   if [[ ! -f "$dir/$artifact" ]]; then
     printf 'Missing %s after running %s (%s)\n' "$dir/$artifact" "$source" "$producer_model" >&2
     return 1

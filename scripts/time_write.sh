@@ -20,7 +20,7 @@ for variant in ${VARIANTS:-recovery writes steps scan edges restoration repair t
       misresolution_calibration) use_run decoder time_read/frame_year decoder.json ;;
     esac
     echo "== time_write/$variant $model"
-    python -m src.run study=time_write/"$variant" model="$model" ${extra[@]+"${extra[@]}"} \
+    run_study manifest.json study=time_write/"$variant" model="$model" ${extra[@]+"${extra[@]}"} \
       +study.out_dir="$out/study/time_write/$variant/$model" "$@"
   done
 done
