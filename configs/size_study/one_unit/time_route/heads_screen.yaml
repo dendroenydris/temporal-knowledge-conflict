@@ -2,6 +2,6 @@
 limit: 1
 dev_n: 1
 top: 1
-draws: 1
+draws: 2
 inputs:
   heads_dev: null

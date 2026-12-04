@@ -89,6 +89,8 @@ Only singletons carry a gold answer.
 
 **Continuation score**: the summed log-probability of a candidate answer, written as the model would emit it directly after the prompt, including the end-of-turn token.
 
+**First-divergent-token margin**: the difference in log-probabilities of two candidate answers at the first token after their shared prefix.
+
 **Time-independent support (strength)**: the part of a holder's continuation score after a dated question that does not depend on the question's year: its mean residual, after a kernel over the distance between the year and the holder's tenure, over years outside its tenure and away from the year asked.
 
 **Time-specific support (lift)**: how much a holder's score at a year exceeds its score at far reference years, each measured against bystander holders scored in the same prompt.
@@ -98,6 +100,8 @@ Only singletons carry a gold answer.
 **Handover**: the change from one holder's tenure to the next.
 
 **Gold holder / single-gold state**: the holder applicable in the asked year, for a state with exactly one applicable holder. Only these states have a gold holder.
+
+**Available-unit ratio**: the mean over subjects observed in one arm divided by the mean over subjects observed in the reference arm. A bootstrap draw keeps all observations of each sampled subject.
 
 **Bystander**: a holder of the history other than the ones being compared, scored in the same prompt.
 
@@ -115,7 +119,7 @@ Only singletons carry a gold answer.
 
 **Far-year margin**: the part of the support margin between the gold holder and its nearest-tenure competitor that is not time-specific: the margin minus the difference of their lifts, the two holders sharing reference years and bystanders.
 
-**Conflict / gap**: a wrong dated answer is a conflict when the model names the applicable holder under another form, a non-numeric time cue, or an intervention restoring the asked time; otherwise a gap. Without an applicable holder the state is unassessable.
+**Conflict / gap**: a wrong dated answer is a conflict when the model names the applicable holder under the other dated form or an intervention restoring the asked time; otherwise a gap. Without an applicable holder the state is unassessable.
 
 **Own-time recovery arm**: an intervention arm that restores the asked time in the model's state (a write or push toward the asked year, or a strengthened own-time direction). Its answers are recovery answers; a cue answer is an answer to the same-year question asked with a time cue (year in words, an event, the year first).
 
@@ -150,12 +154,17 @@ Only singletons carry a gold answer.
 **Year prototype**: the mean state of a year across subjects, used as a subject-independent time direction.
 
 **Dose-matched control**: a random write with the same norm as the real write at the same positions.
+`dose_by_layer` matches each layer separately. `dose` uses one scale for the joint write.
 
 ## Subspaces
 
 **Frame**: a row basis of a subspace in the residual stream.
 
 **Interchange**: replacing the coordinates of a recipient state in a frame with those of a donor state.
+
+**Matched fit**: two frames trained on the same batches with different target labels and evaluated during development on pairs where the labels agree.
+
+**Mirrored handover crossing**: the share of decoded errors crossing the threshold toward the answered holder minus the share crossing the same distance in the opposite direction. For a nearest dated year at distance `d`, each direction uses a threshold of `d − 0.5` years.
 
 **Boundless DAS**: a distributed alignment search that learns a rotation and the width of the aligned subspace.
 

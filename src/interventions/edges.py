@@ -1,6 +1,7 @@
 """Per-row attention-edge blocks via pre-hooks that set blocked entries of the explicit 4D causal mask to -inf."""
 from __future__ import annotations
 
+from contextlib import ExitStack
 from dataclasses import dataclass
 from typing import Sequence
 
@@ -55,7 +56,6 @@ class Blocking:
     """Context manager applying per-row edge blocks (`rows[b]`) via a growable [rows, size, size] mask stack."""
 
     def __init__(self, model, rows: Sequence[Sequence[EdgeBlock] | None], prompt_length: int):
-        self.handles = []
         rows = [tuple(r or ()) for r in rows]
         stacks, cache = {}, {}
 
@@ -70,30 +70,30 @@ class Blocking:
             return cache[(sig, size)]
 
         n_layers = len(model.layers)
-        for layer in range(n_layers):
-            sigs = [tuple((b.queries, b.keys) for b in r if b.covers(layer)) for r in rows]
-            if not any(sigs):
-                continue
-            module = attention_module(model, layer)
+        with ExitStack() as hooks:
+            for layer in range(n_layers):
+                sigs = [tuple((b.queries, b.keys) for b in r if b.covers(layer)) for r in rows]
+                if not any(sigs):
+                    continue
+                module = attention_module(model, layer)
 
-            def pre(module, args, kwargs, sigs=sigs, layer=layer):
-                mask = kwargs.get("attention_mask")
-                if mask is None or mask.ndim != 4:
-                    raise ValueError("edge blocks need an explicit 4D attention mask")
-                q, kv = mask.shape[-2], mask.shape[-1]
-                st = stacks.get(layer)
-                if st is None or st.shape[-1] < kv:
-                    st = stacks[layer] = torch.stack([selection(s, kv + 128, mask.device) for s in sigs])
-                full = mask.expand(len(sigs), *mask.shape[1:]) if mask.shape[0] == 1 else mask
-                sel = st[:, kv - q:kv, :kv][:, None]
-                full = torch.where(sel & torch.isfinite(full), torch.full_like(full, float("-inf")), full)
-                return args, {**kwargs, "attention_mask": full}
-            self.handles.append(module.register_forward_pre_hook(pre, with_kwargs=True))
+                def pre(module, args, kwargs, sigs=sigs, layer=layer):
+                    mask = kwargs.get("attention_mask")
+                    if mask is None or mask.ndim != 4:
+                        raise ValueError("edge blocks need an explicit 4D attention mask")
+                    q, kv = mask.shape[-2], mask.shape[-1]
+                    st = stacks.get(layer)
+                    if st is None or st.shape[-1] < kv:
+                        st = stacks[layer] = torch.stack([selection(s, kv + 128, mask.device) for s in sigs])
+                    full = mask.expand(len(sigs), *mask.shape[1:]) if mask.shape[0] == 1 else mask
+                    sel = st[:, kv - q:kv, :kv][:, None]
+                    full = torch.where(sel & torch.isfinite(full), torch.full_like(full, float("-inf")), full)
+                    return args, {**kwargs, "attention_mask": full}
+                hooks.callback(module.register_forward_pre_hook(pre, with_kwargs=True).remove)
+            self._hooks = hooks.pop_all()
 
     def __enter__(self):
         return self
 
     def __exit__(self, *exc):
-        for h in self.handles:
-            h.remove()
-        self.handles.clear()
+        self._hooks.close()

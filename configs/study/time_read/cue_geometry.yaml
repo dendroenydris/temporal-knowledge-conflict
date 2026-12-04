@@ -1,15 +1,33 @@
-# Decoded year and dated-cloud geometry of undated, bare-present and cue forms (RS:25, RS:40, RS:87, RS:88,
-# CL:83, CL:84, CL:87): fold-routed ridge decoder on band-frame coordinates plus held-out Mahalanobis region.
+# Decoded year and dated-cloud geometry of undated, bare-present and cue forms: fold-routed ridge decoder
+# on band-frame coordinates plus held-out Mahalanobis region.
 module: src.studies.time_read
 name: cue_geometry
 mode: cue_geometry
 stages: [run, estimate]
 inputs:
-  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}
+  frames_run: ${study_run:time_frame/interchange,${model.name}}
+  support: ${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl
   rows: null
   scores: null
 limit: null
-region_seed: 20261023
+batch: 32
+forms_config: ${paths.root}/configs/prompts/time_cues.yaml
+probe_subjects: 48
+probe_seed: 20261023
+panels:
+  surface_forms:
+    forms: [Pn, currently, this-year, last-year]
+    region: {folds: 2, min_fit: 11, min_cal: 5}
+  cues:
+    region: {folds: 3, min_fit: 2, min_cal: 1, partition_seed: 20261023}
+native:
+  tier: incumbent
+  max_new: 128
+  probe_max_new: 64
+  all_histories: [Pn, present-bare, used-to, formerly]
+  surface_histories: [currently, this-year, last-year]
+  reference_years: {P1-2023: 2023, P1-2024: 2024}
+  common: [present-bare, Pn, currently, this-year, last-year, P1-2023, P1-2024]
 B: 10000
 seed: 20261114
 estimands:
@@ -22,3 +40,24 @@ estimands:
   - {name: after_minus_2010, value: decoded:year, statistic: did, arm: [after, D10], by: [model, context], params: {across: [form]}}
   - {name: ago_slope, value: decoded:year, covariate: column:ago_n, statistic: unit_slope,
      arm: {arm: [ago-1, ago-5, ago-10]}, by: [model, context], params: {min_points: 3, across_forms: true}}
+  - {name: dated_mean_absolute_error, statistic: ratio, value: absolute_decode_error,
+     arm: {arm: digit, context: cues}, by: [model], params: {per_unit: rows}}
+  - {name: interval_inclusion, value: {decode_in_span: [2010, 2012]}, arm: {arm: interval, context: cues}, by: [model]}
+  - {name: march_minus_2015, value: decoded:year, statistic: did, arm: [march-2015, D15], by: [model, context], params: {across: [form]}}
+  - {name: now_minus_currently, value: decoded:year, statistic: did, arm: [now, currently], by: [model, context], params: {across: [form]}}
+  - {name: progressive_minus_currently, value: decoded:year, statistic: did, arm: [is-serving, currently], by: [model, context], params: {across: [form]}}
+  - {name: next_year_minus_currently, value: decoded:year, statistic: did, arm: [next-year, currently], by: [model, context], params: {across: [form]}}
+  - {name: used_to_minus_past, value: decoded:year, statistic: did, arm: [used-to, Pn], by: [model, context], params: {across: [form]}}
+  - {name: perfect_minus_past, value: decoded:year, statistic: did, arm: [has-been, Pn], by: [model, context], params: {across: [form]}}
+  - {name: perfect_minus_present, value: decoded:year, statistic: did, arm: [has-been, present-bare], by: [model, context], params: {across: [form]}}
+  - &common_agreement {name: native_agrees_with_2023, value: hit:P1-2023, where: [native_common, native_resolved],
+     arm: {arm: [present-bare, currently, Pn], context: native}, by: [model, form]}
+  - {<<: *common_agreement, name: native_present_agrees_with_currently, value: hit:currently,
+     arm: {arm: present-bare, context: native}}
+  - {name: native_latest_share, value: latest_holder_hit, by: [model, form],
+     arm: {arm: [present-bare, currently], context: native},
+     where: {matching: {arm: currently, context: native}, keys: [model, subject, history]}}
+  - &native_latest_difference {name: native_past_minus_former_latest, value: latest_holder_hit, statistic: did,
+     by: [model], arm: [{arm: Pn, context: native}, {arm: used-to, context: native}], params: {across: [form]}}
+  - {<<: *native_latest_difference, name: native_past_minus_formerly_latest,
+     arm: [{arm: Pn, context: native}, {arm: formerly, context: native}]}

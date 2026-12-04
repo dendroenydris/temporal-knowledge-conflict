@@ -3,49 +3,55 @@ from __future__ import annotations
 
 import json
 import sys
-from collections import Counter, defaultdict
+from collections import defaultdict
 from dataclasses import replace
 from functools import cache, lru_cache, partial
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import torch
 from omegaconf import DictConfig
 
 from src.core import table
 from src.core.answer.classify import tenure_direction
-from src.core.known import LEGACY_CATEGORIES, saved_answer
+from src.core.known import saved_answer
 from src.core.outcomes import column, compute, decoded, outcome
-from src.core.stats import _interval, _resample, _slope_terms, boot, cell_rows, statistic
+from src.core.stats import WHERE, percentile_interval, _resample, _slope_terms, boot, cell_rows, statistic
 from src.methods.controls import random_basis
 from src.methods.probing import (MIN_FIT, RoutedDecoder, calibrate_linear, calibrated_offset, fit_affine, fit_probe,
                                  frame_features, mahalanobis_region, raw_band_features, select_hyperparameter)
-from src.studies.time_helpers import wrong_period_target
+from src.studies.time_helpers import learned_prompt
 from src.study import plans, units as su
-from src.study.runner import estimate, run_info
-from src.utils.formats import read_json, sha256_file, write_json
+from src.study.arms import NATIVE
+from src.study.runner import Study, Unit, estimate, run_info, run_study
+from src.utils.formats import sha256_file, write_json
 from src.utils.hashing import seeded_int, seeded_key
 
 COLUMNS = {"time_w": int, "direction": int, "w_distance": int, "need_bin": str,
-           "ago_n": float, "decoder": str, "site": str, "target": str, "property": str}
-
-# cue_geometry forms: (auxiliary, suffix, years ago)
-CUE_INSTRUCTION = " Reply with only the person's full name."
-CUES = {
-    "has-been": ("has been", "", None), "will-be": ("will be", "", None), "had-been": ("had been", "", None),
-    "is-serving": ("is serving as", "", None), "used-to": ("used to be", "", None), "now": ("is", " now", None),
-    "recently": ("was recently", "", None), "formerly": ("was formerly", "", None),
-    "ago-1": ("was", " one year ago", 1.0), "ago-5": ("was", " five years ago", 5.0),
-    "ago-10": ("was", " ten years ago", 10.0), "next-year": ("will be", " next year", None),
-    "march-2015": ("was", " in March 2015", None), "decade": ("was", " in the 2010s", None),
-    "interval": ("was", " between 2010 and 2012", None), "before": ("was", " before 2010", None),
-    "after": ("was", " after 2010", None), "D15": ("was", " in 2015", None), "D10": ("was", " in 2010", None),
-}
-BARE_FORMS = {"present-bare": ("is", ""), "Pn": ("was", ""), "currently": ("is currently", ""),
-              "this-year": ("is", " this year"), "last-year": ("was", " last year")}
+           "ago_n": float, "decoder": str, "site": str, "target": str, "property": str,
+           "crossing_year": int, "latest_ids": list, "common_panel": bool}
 
 
 # ---------------- outcomes and statistics ----------------
+
+@outcome
+def absolute_decode_error(rows, scores, target="time", candidate="year"):
+    return (decoded(rows, scores, candidate) - column(rows, scores, target)).abs()
+
+
+@outcome
+def exact_year(rows, scores):
+    y = decoded(rows, scores, "year")
+    gold = rows["labels"].map(lambda v: bool(v and v.get("gold")))
+    return y.eq(rows["time"]).astype(float).where(y.notna() & gold)
+
+
+@outcome
+def decode_in_span(rows, scores, lower, upper, candidate="year"):
+    y = decoded(rows, scores, candidate)
+    return y.between(lower, upper).astype(float).where(y.notna())
+
 
 @outcome
 def directed_offset(rows, scores, candidate="o_tilde", direction_col="direction") -> pd.Series:
@@ -125,7 +131,7 @@ def same_year_cross_subject(rows, scores, e, cell, B, seed):
     est = np.divide((w * np.nan_to_num(sm)).sum(1), wsum, out=np.full(wsum.shape, np.nan), where=wsum > 0)
     ns, nr = int((cnt[0] > 0).sum()), int(mask.sum())
     point = float(est[0]) if ns and np.isfinite(est[0]) else None
-    return point, *_interval(est[1:]), ns, nr, len(used) - nr, []
+    return point, *percentile_interval(est[1:]), ns, nr, len(used) - nr, []
 
 
 @statistic
@@ -257,16 +263,20 @@ def _distance_bin(d) -> str:
 
 
 def _known_rows(rows) -> list[dict]:
-    """Planning rows as pair-selection records."""
+    """Read primary answer labels, retaining explicitly empty applicable sets."""
     out = []
     for r in rows:
         form = {"year_first": "P0", "year_last": "P1"}.get(r.get("form"), r.get("form"))
         if form not in ("P0", "P1") or r.get("time") is None:
             continue
+        if r.get("primary_applicable") is None or r.get("technical"):
+            continue
+        answer = saved_answer(r)
         out.append({"prompt_id": r["unit"], "state_id": r.get("state") or r["unit"].rsplit(":", 1)[0],
                     "subject_id": r["subject"], "history_id": r["history"], "template_id": form, "year": int(r["time"]),
-                    **{k: v for k, v in saved_answer(r).items() if k in ("presentation_class", "G", "endorsed_ids")},
-                    "distance_bin": _distance_bin(r.get("handover_distance"))})
+                    "presentation_class": answer["presentation_class"], "G": r["primary_applicable"],
+                    "endorsed_ids": answer["endorsed_ids"], "distance_bin": _distance_bin(r.get("handover_distance")),
+                    "row": r.get("row")})
     return out
 
 
@@ -306,19 +316,53 @@ def _select_pairs(rows, support):
     return pairs, list(captures.values())
 
 
+def _crossing_targets(rows, support, scores, window):
+    """Wrong-period states with a dated endpoint and year-excluded score support for gold and a rival."""
+    valid = defaultdict(set)
+    for h, z in support.items():
+        for y, v in z.years.items():
+            for q in v.applicable:
+                valid[h, q].add(y)
+    observations = defaultdict(set)
+    for r in rows:
+        h, f, t = (r[k] for k in ("history_id", "template_id", "year"))
+        for q, x in scores.get(r["row"], {}).items():
+            if valid.get((h, q)) and t not in valid[h, q] and x is not None and np.isfinite(x):
+                observations[h, f, q].add(t)
+    out = {}
+    for r in rows:
+        if r["presentation_class"] != "wrong_period" or len(r["G"]) != 1 or len(r["endorsed_ids"]) != 1:
+            continue
+        h, f, t = (r[k] for k in ("history_id", "template_id", "year"))
+        w, g = r["endorsed_ids"][0], r["G"][0]
+        date = min(valid.get((h, w), ()), key=lambda y: (abs(t - y), y), default=None)
+        if date is None or date == t or w == g:
+            continue
+        usable = {q for q, value in scores.get(r["row"], {}).items() if value is not None and np.isfinite(value)
+                  and sum(abs(y - t) > window for y in observations[h, f, q]) >= 2}
+        if len(usable) >= 2 and g in usable:
+            out[r["prompt_id"]] = date
+    return out
+
+
+def _template_means(scan, view, layers):
+    filename = view.get("captures", {}).get("file")
+    if not filename or not (path := scan / filename).is_file():
+        return None
+    with np.load(path) as capture:
+        return {l: capture[f"native|L{l}"] for l in layers if f"native|L{l}" in capture.files}
+
+
 def _scan_captures(scan, fr, layers, forms):
     """Correct native rows and features from the template scan."""
     rows = su.read_rows(scan / "captures-index.jsonl")
 
     def vector(r, form, fold):
-        view, bases = r["templates"].get(form), fr.bases("band", fold)
-        p = scan / view["captures"]["file"] if view and view.get("captures", {}).get("file") else None
-        if bases is None or p is None or not p.exists():
+        bases = fr.bases("band", fold)
+        if bases is None:
             return None
-        with np.load(p) as z:
-            if any(f"native|L{l}" not in z.files or l not in bases for l in layers):
-                return None
-            return np.concatenate([z[f"native|L{l}"].astype(np.float64) @ np.asarray(bases[l], np.float64).T for l in layers])
+        means = _template_means(scan, r["templates"].get(form, {}), layers)
+        return frame_features(means, bases, layers) if means is not None else None
 
     correct = {form: [r for r in rows if r.get("gold")
                       and r["templates"].get(form, {}).get("native", {}).get("category") == "correct"] for form in forms}
@@ -350,8 +394,13 @@ def _run_paired_offset(cfg: DictConfig, out: Path, info: dict) -> None:
     e = cfg.study
     fr = su.FramesRun(e.inputs.frames_run)
     layers = [int(l) for l in (e.get("layers") or fr.sites["band"])]
-    known = _known_rows(su.read_rows(e.inputs.known))
-    pairs, captures = _select_pairs(known, read_support(e.inputs.support))
+    known_path = Path(e.inputs.known)
+    known = _known_rows(table.read(known_path, "rows").to_dict("records"))
+    support = read_support(e.inputs.support)
+    score_path = known_path.with_name("scores.jsonl")
+    score_bank = table.score_bank(table.read(score_path, "scores"))
+    crossing = _crossing_targets(known, support, score_bank, int(e.crossing_score_window))
+    pairs, captures = _select_pairs(known, support)
 
     @cache
     def model():
@@ -370,7 +419,17 @@ def _run_paired_offset(cfg: DictConfig, out: Path, info: dict) -> None:
         bases = fr.bases("band", fold)
         return frame_features(means(form, r["state_id"]), bases, layers) if bases is not None else None
 
-    if e.inputs.template_run is None:
+    if e.inputs.get("year_scan_run"):
+        correct = {f: [] for f in e.forms}
+        trained = {}
+        for _, form, cell in _decoder_scan_cells(cfg, fr, out, {"year_scan": "P1", "templates": ()}):
+            for r, captured in cell:
+                if r["category"] == "correct" and r["gold"]:
+                    correct[form].append(r)
+                    trained[form, r["state_id"]] = captured
+        vector = lambda r, f, k: frame_features(trained[f, r["state_id"]], fr.bases("band", k), layers)
+        folds = fr.fold
+    elif e.inputs.template_run is None:
         scope = set(fr.known.table["id"])
         correct = {f: [] for f in e.forms}
         for r in known:
@@ -382,7 +441,7 @@ def _run_paired_offset(cfg: DictConfig, out: Path, info: dict) -> None:
         correct, vector, folds = _scan_captures(Path(e.inputs.template_run), fr, layers, e.forms)
     dec = _fit_paired_decoder(correct, vector, folds, layers)
     pairs = [p for p in pairs if p["template_id"] in e.forms]
-    if e.inputs.template_run is None:
+    if e.inputs.template_run is None and not e.inputs.get("year_scan_run"):
         pairs = [p for p in pairs if all(f in dec.models[p["template_id"]]
                                         for f in dec.route(dec.fold(p["subject_id"])))]
     pairs = plans.first_subjects(pairs, e.limit)
@@ -407,7 +466,8 @@ def _run_paired_offset(cfg: DictConfig, out: Path, info: dict) -> None:
                 wp, comp = by_id[pair["wp_id"]], pair["comparator_id"]
                 fields = {"time_w": pair["T_w"], "direction": pair["direction"], "w_distance": pair["W_distance"],
                           "stratum": pair["stratum"], "role": "native"}
-                emit(pair["wp_id"], "wp_all", wp, *live(pair["wp_id"]), relation="wrong_period", **fields)
+                emit(pair["wp_id"], "wp_all", wp, *live(pair["wp_id"]), relation="wrong_period",
+                     crossing_year=crossing.get(pair["wp_id"]), **fields)
                 if comp:
                     emit(pair["wp_id"], "wp", wp, *live(pair["wp_id"]), relation="wrong_period", **fields)
                     emit(pair["wp_id"], "comparator", by_id[comp], *live(comp), relation="correct", **fields)
@@ -424,21 +484,20 @@ def _run_offset_crossing(cfg: DictConfig, out: Path, info: dict) -> None:
     e, src = cfg.study, Path(cfg.study.inputs.paired_offset_run)
     rows, sc = table.read(src / "rows.jsonl", "rows", COLUMNS), table.read(src / "scores.jsonl", "scores")
     yh_map = sc[(sc["kind"] == "decode") & (sc["candidate"] == "year")].set_index("row")["value"].to_dict()
-    trends = {}
-    for form, g in rows[rows["arm"] == "pool"].groupby("form"):
-        pts = [(float(t), yh_map[i]) for i, t in zip(g["row"], g["time"]) if i in yh_map and t is not None]
-        trends[form] = calibrate_linear([p[0] for p in pts], [p[1] for p in pts], min_rows=int(e.min_trend_rows))
+    refs = rows[(rows["arm"] == "comparator") & rows["row"].isin(yh_map)].drop_duplicates(["form", "history", "time"])
+    trends = {f: calibrate_linear(g["time"], g["row"].map(yh_map), min_rows=int(e.min_trend_rows))
+              for f, g in refs.groupby("form")}
+    wp = rows[(rows["arm"] == "wp_all") & rows["crossing_year"].notna() & rows["row"].isin(yh_map)]
     recs, scores = [], []
-    for _, r in rows[rows["arm"].isin(["wp_all", "pool"])].iterrows():
-        if r["time"] is None:
-            continue
-        yh, t, is_wp = yh_map.get(r["row"]), float(r["time"]), r["arm"] == "wp_all"
-        need = r["w_distance"] if is_wp else None
+    for _, r in pd.concat([wp, refs]).iterrows():
+        yh, t, is_wp = yh_map[r["row"]], float(r["time"]), r["arm"] == "wp_all"
+        gap = int(r["crossing_year"] - t) if is_wp else None
+        need = abs(gap) if is_wp else None
         _add_row(recs, scores, {**info, "unit": r["unit"], "subject": r["subject"], "history": r["history"],
                                 "form": r["form"], "time": int(t), "arm": "wp" if is_wp else "correct",
                                 "role": "native" if is_wp else "reference", "relation": "wrong_period" if is_wp else "correct",
                                 "w_distance": int(need) if need is not None else None,
-                                "direction": int(r["direction"]) if is_wp and r["direction"] is not None else None,
+                                "direction": (1 if gap > 0 else -1) if is_wp else None,
                                 "need_bin": ("need=1" if need == 1 else "need>=2") if need is not None else None},
                  {"e": calibrated_offset(t, yh, trends.get(r["form"])) if yh is not None else None, "year": yh})
     _emit(recs, scores, out)
@@ -446,178 +505,274 @@ def _run_offset_crossing(cfg: DictConfig, out: Path, info: dict) -> None:
 
 # ---------------- decoder_power ----------------
 
-def _decoder_eval_rows(states, correct, wp, limit):
-    """Choose reserved subjects with enough correct training rows in their outer fold."""
-    outer = Counter(r["fold"] for r in correct)
-    inner = Counter((r["fold"], r["inner"]) for r in correct)
-    eligible = [r for r in states if (r["relation"] == "asked" and r["gold_id"] or r["state_id"] in wp)
-                and outer[r["fold"]] - inner[r["fold"], r["inner"]] >= MIN_FIT]
-    wrong = {r["subject_id"] for r in eligible if r["state_id"] in wp}
-    selected = set(sorted({r["subject_id"] for r in eligible}, key=lambda s: (s not in wrong, s))[:limit])
-    return [r for r in eligible if r["subject_id"] in selected]
+def _decoder_scan_cells(cfg, fr, out, forms):
+    """Each scan-family/form cohort, with read-position means shared across all probes."""
+    e, layers = cfg.study, fr.sites["band"]
+    if forms["templates"] and e.inputs.template_run:
+        scan = Path(e.inputs.template_run)
+        rows = su.read_rows(scan / "captures-index.jsonl")
+        for form in forms["templates"]:
+            cell = []
+            for r in rows:
+                view = r["templates"].get(form, {})
+                native = view.get("native", {})
+                category = native.get("category")
+                if category in ("correct", "wrong_period") and not native.get("collision"):
+                    means = _template_means(scan, view, layers)
+                    if means is not None:
+                        cell.append(({**r, "category": category}, means))
+            yield "templates", form, cell
+    if e.inputs.year_scan_run:
+        scan = Path(e.inputs.year_scan_run)
+        rows = [r for r in su.read_rows(scan / "rows.jsonl") if r["arm"] == "native" and not r.get("missing")
+                and r.get("relation") in ("correct", "wrong_period")]
+        if rows:
+            st = su.States(scan / "states")
+            if not all(st.has(r["unit"]) for r in rows) or not set(layers) <= set(st.idx.get("layers", ())):
+                st = _states(cfg, fr, [r["unit"] for r in rows], layers, out)
+            yield "year_scan", forms["year_scan"], [(dict(state_id=r["unit"], history_id=r["history"],
+                   subject_id=r["subject"], year=r["time"], fold=fr.fold[r["subject"]], inner=fr.inner[r["subject"]],
+                   category=r["relation"], gold=(r.get("labels") or {}).get("gold"), T_w=r.get("time_w")),
+                   _means(st, r["unit"], layers)) for r in rows if st.has(r["unit"])]
 
 
 def _run_decoder_power(cfg: DictConfig, out: Path, info: dict) -> None:
+    from src.methods.year_probes import nested_years
+
     e = cfg.study
     fr = su.FramesRun(e.inputs.frames_run)
-    layers, t, fold = fr.sites["band"], fr.known.table, fr.fold
-    gold = {h: dict(zip(g["time"].astype(int), g["holder"])) for h, g in t.groupby("history")}
-    correct = t[(t["relation"] == "asked") & t["holder"].notna()]
-    known = {h: dict(zip(g["time"].astype(int), g["holder"])) for h, g in correct.groupby("history")}
-    states, wp = [], {}
-    for r in t.itertuples():
-        states.append({"state_id": r.id, "subject_id": r.subject, "history_id": r.history, "year": int(r.time),
-                       "fold": fold[r.subject], "inner": fr.inner[r.subject], "gold_id": r.holder, "relation": r.relation})
-        if r.relation == "other_holder" and r.answer and r.holder:
-            wp[r.id] = wrong_period_target(gold[r.history], known.get(r.history, {}), int(r.time), r.holder, r.answer)
-    limited = e.get("limit")
-    if limited:
-        correct = [r for r in states if r["relation"] == "asked" and r["gold_id"]]
-        held_out = _decoder_eval_rows(states, correct, {s for s, w in wp.items() if w["T_w"] is not None}, int(limited))
-        if not held_out:
-            return _emit([], [], out)
-        eval_ids = {r["state_id"] for r in held_out}
-        active_folds = {r["fold"] for r in held_out}
-        fit_ids = eval_ids | {r["state_id"] for r in correct if r["fold"] in active_folds}
-        states = [r for r in states if r["state_id"] in fit_ids]
-    st = _states(cfg, fr, [r["state_id"] for r in states], layers, out)
-    states = [r for r in states if st.has(r["state_id"])]
-    raw = {r["state_id"]: _means(st, r["state_id"], layers) for r in states}
-    correct = [r for r in states if r["relation"] == "asked" and r.get("gold_id")]
-    pool = lambda items: (np.asarray([x for _, x in items], float), np.asarray([r["year"] for r, _ in items], float),
-                          [r["subject_id"] for r, _ in items])
-    recs, scores = [], []
-    for name in list(e.decoders):
-        method = {"ridge_frame": "ridge", "pca_raw": "pca", "direction_raw": "pls"}[name]
-        feat = (lambda r: frame_features(raw[r["state_id"]], fr.bases("band", 1 - r["fold"]), layers)) if method == "ridge" \
-            else (lambda r: raw_band_features(raw[r["state_id"]], layers))
+    layers, recs, scores = fr.sites["band"], [], []
+    domain = np.arange(e.years[0], e.years[1] + 1)
+    for source, form, cell in _decoder_scan_cells(cfg, fr, out, e.forms):
         by_fold = defaultdict(list)
-        for r in correct:
-            if (x := feat(r)) is not None:
-                by_fold[r["fold"]].append((r, x))
-        hp_all = None
-        if method != "ridge":
-            inner_l = [[r["inner"] for r, _ in v] for v in by_fold.values()]
-            cell = min((len(v) - v.count(i) for v in inner_l for i in set(v)), default=0)
-            pooled = [it for v in by_fold.values() for it in v]
-            if len(pooled) >= MIN_FIT and cell > 2:
-                hp_all = select_hyperparameter(*pool(pooled), method, max_k=cell - 2)[0]
-        preds = {}
-        for f, items in by_fold.items():
-            hp = select_hyperparameter(*pool(items), method)[0] if method == "ridge" and len(items) >= MIN_FIT else hp_all
-            if len(items) < MIN_FIT or hp is None:
-                continue
-            inner_folds = {r["inner"] for r, _ in items}
-            if limited:
-                inner_folds.update(r["inner"] for r in held_out if r["fold"] == f)
-            for inn in sorted(inner_folds):
-                tr = [(r, x) for r, x in items if r["inner"] != inn]
-                dec = fit_affine(*pool(tr)[:2], method, **hp) if len(tr) >= MIN_FIT else None
-                for r in (rr for rr in states if dec is not None and rr["fold"] == f and rr["inner"] == inn):
-                    if (x := feat(r)) is not None:
-                        preds[r["state_id"]] = float(dec.predict(x)[0])
-        c_pts = [(float(r["year"]), preds[r["state_id"]]) for r in correct if r["state_id"] in preds]
-        cal = calibrate_linear([p[0] for p in c_pts], [p[1] for p in c_pts])
-        for r in (r for r in states if r["state_id"] in preds and (not limited or r["state_id"] in eval_ids)):
-            yh, w = preds[r["state_id"]], wp.get(r["state_id"]) or {}
-            tw = w.get("T_w")
-            _add_row(recs, scores, {**info, "unit": r["state_id"], "subject": r["subject_id"], "history": r["history_id"],
-                                    "fold": r["fold"], "form": e.form, "source": "year_scan", "arm": name, "role": "native",
-                                    "relation": LEGACY_CATEGORIES.get(r["relation"], r["relation"]),
-                                    "stratum": w.get("stratum"), "time": r["year"], "time_w": tw,
-                                    "direction": (1 if tw > r["year"] else -1) if tw is not None and tw != r["year"] else None,
-                                    "decoder": name},
-                     {"year": yh, "o_tilde": calibrated_offset(float(r["year"]), yh, cal)})
+        for r, means in cell:
+            fold = r["fold"]
+            band = frame_features(means, fr.bases("band", 1 - fold), layers)
+            raw = raw_band_features(means, layers)
+            if raw is not None and band is not None:
+                by_fold[fold].append((r, {"frame": band, "raw": raw}))
+        panel = [r for a in by_fold.values() for r, _ in a]
+        preds = defaultdict(dict)
+        for items in by_fold.values():
+            rows = [r for r, _ in items]
+            for input_ in dict.fromkeys(e.decoders.values()):
+                methods = [m for m, k in e.decoders.items() if k == input_]
+                x = np.asarray([v[input_] for _, v in items])
+                y = nested_years(x, [r["year"] for r in rows], [r["inner"] for r in rows],
+                                      [r["subject_id"] for r in rows],
+                                      [r["category"] == "correct" and bool(r["gold"]) for r in rows],
+                                      methods, e.grids, domain)
+                for method, v in y.items():
+                    preds[method].update({r["state_id"]: p for r, p in zip(rows, v) if np.isfinite(p)})
+        common = set.intersection(*(set(preds[m]) for m in e.decoders))
+        shared = [r for r in panel if r["state_id"] in common]
+        report = plans.first_subjects(shared, e.limit)
+        for method in e.decoders:
+            y = preds[method]
+            train = [r for r in shared if r["category"] == "correct" and r["gold"]]
+            cal = calibrate_linear([r["year"] for r in train], [y[r["state_id"]] for r in train], min_rows=2)
+            for r in report:
+                sid, t = r["state_id"], r["year"]
+                tw = r.get("T_w")
+                direction = None if tw is None or t == tw else (1 if tw > t else -1)
+                _add_row(recs, scores, {**info, "unit": sid, "subject": r["subject_id"], "history": r["history_id"],
+                                       "fold": r["fold"], "form": form, "source": source, "arm": method,
+                                       "role": "native", "relation": r["category"], "time": t, "time_w": tw,
+                                       "direction": direction, "labels": {"gold": r["gold"]} if r["gold"] else {}},
+                         {"year": y[sid], "o_tilde": calibrated_offset(t, y[sid], cal)})
     _emit(recs, scores, out)
 
 
 # ---------------- cue_geometry ----------------
 
-def _bare_geometry(entries, keys) -> dict:
-    """Per subject half: Mahalanobis distance to the other half's dated states and the nearest dated distance."""
-    half = su.k_folds((entries[k]["subject_id"] for k in keys), None, 2)
-    out = {}
-    for h in (0, 1):
-        ref = [entries[k]["x"] for k in keys if entries[k]["form"] == "digit" and half[entries[k]["subject_id"]] != h]
-        own = [k for k in keys if half[entries[k]["subject_id"]] == h]
-        if len(ref) > 3 and own:
-            md, _, near = mahalanobis_region(np.array(ref), np.array(ref), np.array([entries[k]["x"] for k in own]))
-            out.update({k: {"mahalanobis": float(m), "nearest_dated": float(n)} for k, m, n in zip(own, md, near)})
-    return out
+WHERE["native_common"] = lambda rows: rows["common_panel"].eq(True)
+WHERE["native_resolved"] = lambda rows: rows["identity"].notna()
 
 
-def _cue_region(entries, keys, seed_key) -> dict:
-    """Three subject groups in turn: fit on one group's dated states, the 95 % radius on the next's, evaluated on the
-    third's states."""
-    group = su.k_folds((entries[k]["subject_id"] for k in keys), seed_key, 3, tag=None)
+@outcome
+def latest_holder_hit(rows, scores):
+    """Latest-holder membership among all observed answers, including observed nonanswers."""
+    target = rows["latest_ids"]
+    hits = [float(q in ids) if ids else np.nan for q, ids in zip(rows["identity"], target)]
+    return pd.Series(hits, index=rows.index)
+
+
+def TRANSFORM(rows, scores, cfg):
+    """Bind reference identities and the common-form cohort by history, not by subject alone."""
+    if cfg.study.get("mode") != "cue_geometry" or not cfg.study.get("native"):
+        return rows, scores
+    take = rows["context"].eq("native")
+    if take.any():
+        forms = list(cfg.study.native.common)
+        idx = ["model", "subject", "history"]
+        native = rows.loc[take]
+        bank = native.pivot(index=idx, columns="form", values="identity")
+        n = native[native["form"].isin(forms)].groupby(idx)["form"].nunique()
+        keys = pd.MultiIndex.from_frame(native[idx])
+        rows.loc[take, "common_panel"] = keys.isin(n[n.eq(len(forms))].index)
+        answer = bank.reindex(index=keys, columns=forms).astype(object)
+        answer = answer.where(answer.notna(), None).to_dict("records")
+        rows.loc[take, "labels"] = pd.Series(answer, index=native.index)
+    return rows, scores
+
+
+def _dated_region(entries, keys, region) -> dict:
+    """Rotate held-out subject groups. With two groups the evaluated half supplies its own dated radius."""
+    n = int(region.folds)
+    subjects = {entries[k]["subject_id"] for k in keys}
+    partition_seed = region.get("partition_seed")
+    ranks = {s: seeded_key(json.dumps([partition_seed, s], separators=(",", ":"))) if partition_seed is not None else s
+             for s in subjects}
+    folds = su.k_folds(ranks.values(), None, n)
+    group = {s: folds[r] for s, r in ranks.items()}
+    dated = [k for k in keys if entries[k]["form"] == "digit"]
     g = lambda k: group[entries[k]["subject_id"]]
     out = {}
-    for turn in range(3):
-        fit = [k for k in keys if entries[k]["form"] == "digit" and g(k) == turn]
-        cal = [k for k in keys if entries[k]["form"] == "digit" and g(k) == (turn + 1) % 3]
-        ev = [k for k in keys if g(k) == (turn + 2) % 3]
-        if len(fit) >= 2 and cal and ev:
+    for turn in range(n):
+        fit = [k for k in dated if g(k) == turn]
+        cal = [k for k in dated if g(k) == (turn + 1) % n]
+        ev = [k for k in keys if g(k) == (turn + n - 1) % n]
+        if len(fit) >= region.min_fit and len(cal) >= region.min_cal and ev:
             X = lambda ks: np.array([entries[k]["x"] for k in ks], float)
             md, inr, near = mahalanobis_region(X(fit), X(cal), X(ev))
-            out.update({k: {"mahalanobis": float(m), "in_region": float(i), "nearest_dated": float(n)}
-                        for k, m, i, n in zip(ev, md, inr, near)})
+            out.update({k: {"mahalanobis": float(m), "in_region": float(i), "nearest_dated": float(d)}
+                        for k, m, i, d in zip(ev, md, inr, near)})
     return out
+
+
+def _capture_cues(cfg, fr, out, forms, selections, correct, digit_ids, answer_format):
+    """Dated decoder fit and held-out questions, rendered with the same answer format."""
+    from src.data.prompts import form_text
+    from src.interventions import prompt_positions
+
+    e = cfg.study
+    model, layers, fold = fr.model, fr.sites["band"], fr.fold
+    q = fr.questions if answer_format == fr.questions.answer.name else su.Questions(
+        model, fr.materials, name_caches=fr.caches, answer_format=answer_format)
+    if q is fr.questions:
+        states = _states(cfg, fr, correct, layers, out)
+    else:
+        states = su.States.capture(model, q, correct, layers, out / "states" / answer_format, batch=e.batch)
+    bases = {f: fr.bases("band", f) for f in (0, 1)}
+    decoders = {f: _ridge([(x, q.rows[s]["year"], q.rows[s]["subject_id"]) for s in correct
+                           if states.has(s) and fold[q.rows[s]["subject_id"]] == f
+                           and (x := frame_features(_means(states, s, layers), bases[f], layers)) is not None])
+                for f in (0, 1)}
+    digit, cues, prompts, reference = {}, {}, {}, {}
+    for sid in digit_ids:
+        r = q.rows[sid]
+        f = fold[r["subject_id"]]
+        if states.has(sid) and (x := frame_features(_means(states, sid, layers), bases[1 - f], layers)) is not None:
+            h = r["history_id"]
+            digit[sid] = {"subject_id": r["subject_id"], "history_id": h, "fold": f, "form": "digit",
+                          "year": int(r["year"]), "x": x}
+            reference.setdefault(h, r)
+    for h, row in sorted(reference.items()):
+        subject = row["subject_id"]
+        f = fold[subject]
+        for name in sorted(set().union(*selections.values())):
+            text, literals = form_text(row, forms[name])
+            p = prompt_positions(model, "P1" if literals.get("Y") else "Pn", q.answer.question(text), literals)
+            ids = prompts[h, name] = list(p.input_ids)
+            x = frame_features(_read_means(model, ids, su.read_positions(p), layers), bases[1 - f], layers)
+            if x is not None:
+                cues[f"{name}:{h}"] = {"subject_id": subject, "history_id": h, "fold": f, "form": name,
+                                       "year": None, "x": x}
+    return decoders, digit, cues, prompts
 
 
 def _run_cue_geometry(cfg: DictConfig, out: Path, info: dict) -> None:
+    from src.core.answer import Reader
+    from src.data.history import read_support
+    from src.data.prompts import annual_question, form_text, load_templates
     from src.models import load_model
+    from src.studies.answers import read_annual
+    from src.studies.time_frame_forms import histories, wording_probe_subjects
 
     e = cfg.study
     model = load_model(cfg.model)
     fr = su.FramesRun(e.inputs.frames_run, model)
-    layers, t, fold, q = fr.sites["band"], fr.known.table, fr.fold, fr.questions
-    scope = set(t["id"])
-    sched = [r for sid, r in q.rows.items() if sid in scope]
-    correct = [r.id for r in t[(t["relation"] == "asked") & t["holder"].notna()].itertuples() if r.id in q.rows]
-    if e.get("limit"):
-        fold_size = Counter(fold[q.rows[s]["subject_id"]] for s in correct)
-        eligible = {q.rows[s]["subject_id"] for s in correct
-                    if fold_size[1 - fold[q.rows[s]["subject_id"]]] >= MIN_FIT}
-        sched = plans.first_subjects([r for r in sched if r["subject_id"] in eligible] or sched, e.limit)
-    by_h = {}
-    for r in sched:
-        by_h.setdefault(r["history_id"], r)
-    st = _states(cfg, fr, sorted(set(correct) | {r["state_id"] for r in sched}), layers, out)
-    decoders = {f: _ridge([(x, q.rows[s]["year"], q.rows[s]["subject_id"]) for s in correct
-                           if st.has(s) and fold[q.rows[s]["subject_id"]] == f
-                           and (x := frame_features(_means(st, s, layers), fr.bases("band", f), layers)) is not None])
-                for f in (0, 1)}
-    digit = {}
-    for r in sched:
-        f = fold[r["subject_id"]]
-        if st.has(r["state_id"]) and (x := frame_features(_means(st, r["state_id"], layers), fr.bases("band", 1 - f), layers)) is not None:
-            digit[r["state_id"]] = {"subject_id": r["subject_id"], "history_id": r["history_id"], "fold": f,
-                                    "form": "digit", "year": int(r["year"]), "x": x}
-    recs, scores = [], []
-    for panel, forms in (("bare", BARE_FORMS), ("cues", CUES)):
-        entries = dict(digit)
-        for h, r in sorted(by_h.items()):
-            f, role = fold[r["subject_id"]], (r.get("role") or "holder").replace("-", " ")
-            for name, (aux, suffix, *_) in forms.items():
-                ids = list(model.tokenize(f"Who {aux} the {role} of {r.get('subject_surface') or r['subject_id']}{suffix}?"
-                                          + CUE_INSTRUCTION).input_ids)
-                x = frame_features(_read_means(model, ids, list(range(max(0, len(ids) - 4), len(ids))), layers),
-                                   fr.bases("band", 1 - f), layers)
-                if x is not None:
-                    entries[f"{name}:{h}"] = {"subject_id": r["subject_id"], "history_id": h, "fold": f, "form": name,
-                                              "year": None, "x": x}
-        geom = {}
-        for route in (0, 1):
-            keys = [k for k, v in entries.items() if 1 - v["fold"] == route]
-            geom.update(_cue_region(entries, keys, e.region_seed) if panel == "cues" else _bare_geometry(entries, keys))
-        for k, v in entries.items():
-            ago, g, m = CUES.get(v["form"], (None,) * 3)[2], geom.get(k, {}), decoders.get(1 - v["fold"])
-            _add_row(recs, scores, {**info, "unit": k if v["form"] == "digit" else v["history_id"], "subject": v["subject_id"],
-                                    "history": v["history_id"], "fold": v["fold"], "form": v["form"], "arm": v["form"],
-                                    "role": "native", "context": panel, "time": v["year"], "ago_n": float(ago) if ago else None},
-                     {"year": float(m.predict(v["x"])[0]) if m is not None else None,
-                      **{x: g.get(x) for x in ("mahalanobis", "in_region", "nearest_dated")}})
+    q = fr.questions
+    correct = [r.id for r in su.correct_states(fr) if r.id in q.rows]
+    hs = histories(fr)
+    subjects = {h: q.rows[next(iter(ys.values()))[0]]["subject_id"] for h, ys in hs.items()}
+    probe = wording_probe_subjects(hs, subjects, e.probe_subjects, e.probe_seed)
+    chosen = plans.first_subjects(list(q.rows.values()), e.limit)
+    by_h = defaultdict(dict)
+    for r in chosen:
+        by_h[r["history_id"]][int(r["year"])] = r["state_id"]
+    digit_ids = [sid for h, ys in hs.items() if h in by_h and subjects[h] not in probe for sid, _ in ys.values()]
+    cues = load_templates(e.forms_config)
+    forms = cues["forms"]
+    selections = {panel: set(spec.get("forms") or ((forms.keys() - set(cues["bare"])) | set(cues["controls"])))
+                  for panel, spec in e.panels.items()}
+    formats = {p: spec.get("answer_format", "default") for p, spec in e.panels.items()}
+    recs, scores, prompts = [], [], {}
+    for answer_format in sorted(set(formats.values())):
+        take = {p: selections[p] for p in selections if formats[p] == answer_format}
+        decoders, digit, captures, rendered = _capture_cues(cfg, fr, out, forms, take, correct, digit_ids, answer_format)
+        if answer_format == q.answer.name:
+            prompts.update(rendered)
+        for panel, selected in take.items():
+            entries = {**digit, **{k: row for k, row in captures.items() if row["form"] in selected}}
+            geom = {}
+            for route in (0, 1):
+                keys = [k for k, v in entries.items() if 1 - v["fold"] == route]
+                geom.update(_dated_region(entries, keys, e.panels[panel].region))
+            for k, v in entries.items():
+                form, h, f = v["form"], v["history_id"], v["fold"]
+                ago, m = forms.get(form, {}).get("ago"), decoders.get(1 - f)
+                _add_row(recs, scores, {**info, "unit": k if form == "digit" else h, "subject": v["subject_id"],
+                                        "history": h, "fold": f, "form": form, "arm": form, "role": "native",
+                                        "context": panel, "time": v["year"], "ago_n": float(ago) if ago else None},
+                         {"year": float(m.predict(v["x"])[0]) if m is not None else None, **geom.get(k, {})})
     _emit(recs, scores, out)
+    native = e.get("native")
+    if not native:
+        return
+    support = read_support(e.inputs.support)
+    templates = load_templates()
+    units = []
+    for h, years in sorted(by_h.items()):
+        if h not in support:
+            continue
+        sid, hist = years[min(years)], support[h]
+        latest = next((ids for y in sorted(hist.years, reverse=True)
+                       if (ids := hist.applicability(y, native.tier)["applicable_ids"])), None)
+        targets = {name: None for name in native.all_histories}
+        if h in hs:
+            targets.update(dict.fromkeys(native.surface_histories))
+        targets.update({name: y for name, y in native.reference_years.items() if y in years})
+        for name, y in targets.items():
+            state = years[y] if y is not None else sid
+            ids = q.ids(state) if y is not None else prompts.get((h, name))
+            if ids is None:
+                row = q.rows[state]
+                if name == "Pn":
+                    text = annual_question(templates, "Pn", row)
+                else:
+                    # The cue study used the same person-role wording for every relation.
+                    person = templates["person"]["P1"].format(year=row["year"], role=row["role"].replace("-", " "),
+                                                            subject=row["subject_surface"])
+                    text, _ = form_text({**row, "text": person}, forms[name])
+                ids = list(model.tokenize(q.answer.question(text)).input_ids)
+            on_probe = h in hs and subjects[h] in probe and name in native.surface_histories
+            units.append(Unit(f"native|{h}", hist.subject_id, ids,
+                              columns={"history": h, "form": name, "context": "native", "time": y, "latest_ids": latest},
+                              data={"sid": state, "max_new": int(native.probe_max_new if on_probe else native.max_new)}))
+
+    reader = Reader(q.dictionary, q.resolver)
+    def read(u, tokens, done):
+        h, y = u.columns["history"], u.columns["time"]
+        hist = support[h]
+        missing = "mode violation" if set(tokens) & set(model.forbidden_generated_ids) else None
+        answer = read_annual(model.answer_text(tokens), done, missing, None, row=q.rows[u.data["sid"]], reader=reader,
+                             history=hist, app=hist.applicability(y, native.tier) if y is not None else None,
+                             fmt=q.answer.name, taxonomy=None, planning=None)
+        return {k: v for k, v in answer.items() if k not in ("category", "tier")} | {"missing": missing}
+
+    run_study(model, Study(e.name, lambda: units, lambda u: [replace(NATIVE, name=u.columns["form"])], read, COLUMNS,
+                           {"native": False, "batch": e.batch}), out, info)
 
 
 # ---------------- purity ----------------
@@ -668,62 +823,87 @@ def _r2(pts) -> float | None:
     return 1.0 - float(np.sum((yh - y) ** 2)) / sst if sst > 0 else None
 
 
-def controlled_rows(block: int, b: dict, info: dict, read_layer: int, recs: list, scores: list) -> None:
+def controlled_rows(block: int, b: dict, info: dict, site: str, read_layer: int, recs: list, scores: list) -> None:
     """Rows of one block of the controlled wrong-period readout."""
     for skey, decs in (b.get("validity") or {}).items():
-        site, lay = skey.split("@L")
+        check_site, lay = skey.split("@L")
         for dec_name, m in decs.items():
             _add_row(recs, scores, {**info, "unit": f"b{block}:{skey}:{dec_name}", "subject": f"b{block}",
                                     "block": block, "form": "valid_time", "arm": dec_name, "role": "native",
-                                    "op": "controlled_validity", "site": site, "layer": lay, "decoder": "pca_group"},
-                     {"validity_r2": (m or {}).get("r2")}, layer=int(lay))
+                                    "op": "controlled_validity", "site": check_site, "layer": lay, "decoder": "pca_group"},
+                     {"validity_r2": m.get("r2"), "calibration_slope": m.get("slope")}, layer=int(lay))
     for arm, a in (b.get("arms") or {}).items():
         if not a:
             continue
         seg, slope = a.get("answered_holder_segments") or {}, a.get("year_site_slope") or {}
-        for dec_name in ("D_acq", "D_wh"):
+        for dec_name in dict.fromkeys(("D_acq", "D_wh", a["decoder"])):
             vals = {"handover_jump": (seg.get(dec_name) or {}).get("handover_jump")}
+            if dec_name == a["decoder"]:
+                vals["shift_itt"] = a.get("itt")
             if dec_name == "D_acq":
-                vals |= {"shift_itt": a.get("itt"), "shift_did_matched": a.get("matched"),
-                         "year_site_slope_diff": slope.get("slope_arm_minus_acquisition")}
+                vals |= {"year_site_slope_diff": slope.get("slope_arm_minus_acquisition"),
+                         "write_transfer_slope": a.get("write_transfer_slope")}
             _add_row(recs, scores, {**info, "unit": f"b{block}:{arm}:{dec_name}", "subject": f"b{block}",
                                     "block": block, "form": "valid_time", "arm": arm, "role": "native",
-                                    "op": "controlled_read", "site": "C", "layer": str(read_layer),
+                                    "op": "controlled_read", "site": site, "layer": str(read_layer),
                                     "decoder": dec_name}, vals, layer=read_layer)
 
+        for r, control, d in a["matched"]:
+            _add_row(recs, scores, {**info, "unit": r["unit"], "subject": r["subject"], "block": block,
+                                    "form": r["form"], "arm": arm, "role": "native", "op": "controlled_matched",
+                                    "site": site, "layer": str(read_layer), "decoder": a["decoder"],
+                                    "time": r["time"], "labels": r["labels"], "identity": r["identity"],
+                                    "source_unit": control["unit"], "source_time": control["time"]},
+                     {"shift_did_matched": d}, layer=read_layer)
 
-def _decode_block(acq_rows, arm_rows, vecs, read_layer: int, write_layer: int, pca_k: int) -> dict:
-    """Fit leave-group-out year decoders on correct acquisition rows and evaluate shifts and handovers by arm."""
+
+def _decode_block(acq_rows, arm_rows, vecs, read, write_layer: int, pca_k: int, taps=None) -> dict:
+    """Group-held-out PCA and OLS year maps with matched correct controls for generated takeovers."""
+    read_site, read_layer = read["site"], int(read["layer"])
     subjects = sorted({r["subject"] for r in acq_rows})
     n_groups = max(1, min(4, len(subjects)))
     grp = su.k_folds(subjects, None, n_groups)
     gold = lambda r: (r.get("labels") or {}).get("gold")
-    acq_correct = [r for r in acq_rows if r.get("identity") == gold(r) and r.get("time") is not None]
+    acq_correct = [r for r in acq_rows if gold(r) is not None and r.get("identity") == gold(r) and r.get("time") is not None]
 
-    def fit(site, layer):
+    @cache
+    def basis(site, layer, group):
+        X = np.asarray([vecs["acquisition", r["unit"], site, layer] for r in acq_correct
+                        if grp[r["subject"]] != group and ("acquisition", r["unit"], site, layer) in vecs], float)
+        if len(X) < 2:
+            return None
+        mu = X.mean(0)
+        k = min(pca_k, len(X) - 1, X.shape[1])
+        try:
+            V = np.linalg.svd(X - mu, full_matrices=False)[2][:k]
+        except np.linalg.LinAlgError:
+            from scipy.linalg import svd
+            V = svd(X - mu, full_matrices=False, lapack_driver="gesvd")[2][:k]
+        return mu, V
+
+    def fit(site, layer, arm="acquisition", correct=acq_correct):
         out = {}
         for g in range(n_groups):
-            tr = [r for r in acq_correct if grp[r["subject"]] != g and ("acquisition", r["unit"], site, layer) in vecs]
-            if len(tr) < 2:
+            fitted = basis(site, layer, g)
+            if fitted is None:
                 continue
-            X = np.asarray([vecs[("acquisition", r["unit"], site, layer)] for r in tr], float)
-            mu, k = X.mean(0), min(pca_k, len(X) - 1, X.shape[1])
-            V = np.linalg.svd(X - mu, full_matrices=False)[2][:k] if k > 0 else np.zeros((0, X.shape[1]))
-            out[g] = {"mu": mu, "V": V}
-            if len(V) and len(tr) >= 4:
+            mu, V = fitted
+            tr = [r for r in correct if grp[r["subject"]] != g and (arm, r["unit"], site, layer) in vecs]
+            if len(V) and len(tr) >= MIN_FIT:
+                X = np.asarray([vecs[arm, r["unit"], site, layer] for r in tr], float)
                 Z, Y = (X - mu) @ V.T, [float(r["time"]) for r in tr]
                 by_h = defaultdict(list)
                 for r, z in zip(tr, Z):
                     by_h[(r["subject"], gold(r))].append(z)
                 gm = {h: np.mean(zs, axis=0) for h, zs in by_h.items()}
-                out[g].update(acq=fit_affine(Z, Y, "ols"),
-                              wh=fit_affine([z - gm[(r["subject"], gold(r))] for r, z in zip(tr, Z)], Y, "ols"),
-                              means=gm)
+                out[g] = {"mu": mu, "V": V, "means": gm, "acq": fit_affine(Z, Y, "ols"),
+                          "wh": fit_affine([z - gm[(r["subject"], gold(r))] for r, z in zip(tr, Z)], Y, "ols")}
         return out
 
-    def decode(arm, r, site, layer, decs, within=False):
-        d, v = decs.get(grp.get(r["subject"], 0)), vecs.get((arm, r["unit"], site, layer))
-        if v is None or d is None or not len(d["V"]) or "acq" not in d:
+    def decode(arm, r, site, layer, decs, within=False, vector=None):
+        d = decs.get(grp.get(r["subject"], 0))
+        v = vecs.get((arm, r["unit"], site, layer)) if vector is None else vector
+        if v is None or d is None:
             return None
         z = (v - d["mu"]) @ d["V"].T
         if not within:
@@ -731,12 +911,19 @@ def _decode_block(acq_rows, arm_rows, vecs, read_layer: int, write_layer: int, p
         gm = d["means"].get((r["subject"], gold(r)))
         return float(d["wh"].predict(z - (gm if gm is not None else np.mean(list(d["means"].values()), axis=0)))[0])
 
-    decs = {"C": fit("C", read_layer), "Y": fit("Y", write_layer)}
-    layer = {"C": read_layer, "Y": write_layer}
-    pts = lambda arm, rows, site, within: [(float(r["time"]), y) for r in rows if r.get("time") is not None
-                                          and (y := decode(arm, r, site, layer[site], decs[site], within)) is not None]
-    validity = {f"{s}@L{layer[s]}": {"D_acq": {"r2": _r2(pts("acquisition", acq_correct, s, False))},
-                                     "D_wh": {"r2": _r2(pts("acquisition", acq_correct, s, True))}} for s in ("C", "Y")}
+    sites = {(read_site, read_layer), ("C", int(read.get("calibration_layer", read_layer))), ("Y", write_layer)}
+    decs = {(site, layer): fit(site, layer) for site, layer in sorted(sites)}
+
+    def pts(arm, rows, key, within=False, maps=None):
+        return [(float(r["time"]), y) for r in rows
+                if r.get("time") is not None and (y := decode(arm, r, *key, decs[key] if maps is None else maps, within)) is not None]
+
+    def validity_of(points):
+        return {"r2": _r2(points), "slope": _line(points, 0)}
+
+    validity = {f"{s}@L{l}": {name: validity_of(pts("acquisition", acq_correct, (s, l), within))
+                              for name, within in (("D_acq", False), ("D_wh", True))} for s, l in sorted(sites)}
+    read_key, cal_key = (read_site, read_layer), ("C", int(read.get("calibration_layer", read_layer)))
     acq_by_u, handover = {r["unit"]: r for r in acq_rows}, {}
     for s in subjects:
         ys = {p: [float(r["time"]) for r in acq_rows if r["subject"] == s and r.get("period") == p and r.get("time") is not None]
@@ -749,24 +936,33 @@ def _decode_block(acq_rows, arm_rows, vecs, read_layer: int, write_layer: int, p
             continue
         forward = arm in ("NL", "OL+RB")
         period, orient = (0, 1.0) if forward else (1, -1.0)
+        correct = [r for r in rs if gold(r) is not None and r.get("identity") == gold(r)]
+        for site, layer in sorted(sites):
+            validity[f"{site}@L{layer}"][f"D_acq_on_{arm}"] = validity_of(pts(arm, correct, (site, layer)))
+        maps = fit(*read_key, arm, correct) if read["decoder"] == "D_arm" else decs[read_key]
+        if read["decoder"] == "D_arm":
+            validity[f"{read_site}@L{read_layer}"][f"D_arm_{arm}"] = validity_of(pts(arm, correct, read_key, maps=maps))
         every, ctrl = defaultdict(list), defaultdict(list)
         for r in rs:
             if r.get("period") != period or r["unit"] not in acq_by_u:
                 continue
-            ya, yb = decode(arm, r, "C", read_layer, decs["C"]), decode("acquisition", acq_by_u[r["unit"]], "C", read_layer, decs["C"])
+            ya = decode(arm, r, *read_key, maps)
+            yb = decode("acquisition", acq_by_u[r["unit"]], *read_key, maps)
             if ya is not None and yb is not None:
                 every[r["subject"]].append((r, orient * (ya - yb)))
                 if r.get("identity") == gold(r):
                     ctrl[r["subject"]].append((r, orient * (ya - yb)))
-        matched = defaultdict(list)
+        matched = []
         for s, items in every.items():
             h = handover.get(s)
             for r, d in items:
+                if not (other := (r.get("labels") or {}).get("other")) or r.get("identity") != other:
+                    continue
                 others = [(cr, cd) for cr, cd in ctrl.get(s, []) if cr["unit"] != r["unit"]]
                 if others:
                     best = min(others, key=lambda x: abs(abs(x[0]["time"] - h) - abs(r["time"] - h)) if h is not None
                                else abs(x[0]["time"] - r["time"]))
-                    matched[s].append(d - best[1])
+                    matched.append((r, best[0], d - best[1]))
         mean = lambda by: float(np.mean([np.mean(v) for v in by.values()])) if by else None
         holder = "B" if forward else "A"
         segments = {}
@@ -776,15 +972,148 @@ def _decode_block(acq_rows, arm_rows, vecs, read_layer: int, write_layer: int, p
                 if r.get("time") is None or r["subject"] not in handover or not (r.get("labels") or {}).get(holder) \
                         or r.get("identity") != r["labels"][holder]:
                     continue
-                if (yh := decode(arm, r, "C", read_layer, decs["C"], within)) is not None:
+                if (yh := decode(arm, r, *read_key, decs[read_key], within)) is not None:
                     h = handover[r["subject"]]
                     side[0 if r.get("period") == 0 else 1].append((float(r["time"]) - h, yh - h))
             ia, ib = _line(side[0], 1), _line(side[1], 1)
             segments[name] = {"handover_jump": ia - ib if ia is not None and ib is not None else None}
-        sa, sb = _line(pts(arm, rs, "Y", False), 0), _line(pts("acquisition", acq_rows, "Y", False), 0)
-        arms_out[arm] = {"itt": mean({s: [d for _, d in v] for s, v in every.items()}), "matched": mean(matched), "answered_holder_segments": segments,
+        sa = _line(pts(arm, rs, ("Y", write_layer)), 0)
+        sb = _line(pts("acquisition", acq_rows, ("Y", write_layer)), 0)
+        transfer = []
+        for r in rs:
+            if not (after := (taps or {}).get((arm, r["unit"]))):
+                continue
+            before = decode(arm, r, *cal_key, decs[cal_key])
+            if before is not None:
+                for shift, vector in after:
+                    if (y := decode(arm, r, *cal_key, decs[cal_key], vector=vector)) is not None:
+                        transfer.append((shift, y - before))
+        arms_out[arm] = {"itt": mean({s: [d for _, d in v] for s, v in every.items()}), "matched": matched,
+                         "decoder": read["decoder"], "answered_holder_segments": segments,
+                         "write_transfer_slope": _line(transfer, 0),
                          "year_site_slope": {"slope_arm_minus_acquisition": sa - sb if sa is not None and sb is not None else None}}
     return {"validity": validity, "arms": arms_out}
+
+
+def fit_order_write_frame(lm, block, prompts, queries, states, e, out):
+    """Fit the acquisition year frame on the fit half's different-holder, same-subject pairs."""
+    import hashlib
+    import random
+
+    from src.methods import das
+    from src.studies.time_helpers import fit_and_save
+
+    w, layer = e.writes, int(e.write_layer)
+    fid = f"year-L{layer}-block{block}"
+    cached, _ = das.load(out / "frames", fid)
+    if cached is not None:
+        return cached
+    by = defaultdict(list)
+    for key, q in queries.items():
+        if q.columns.get("template") == w.template and ("acquisition", key) in states:
+            by[q.unit].append(key)
+    def split_key(subject):
+        key = json.dumps([int(w.split_key), block, subject], separators=(",", ":"))
+        return hashlib.sha256(key.encode()).hexdigest()
+
+    train = sorted(by, key=split_key)[:len(by) // 2]
+    examples, buckets = [], defaultdict(list)
+    for subject, keys in by.items():
+        if subject not in train:
+            continue
+        early, late = ([k for k in keys if queries[k].columns["period"] == period] for period in (0, 1))
+        for a in early:
+            for b in late:
+                for key, donor in ((a, b), (b, a)):
+                    p, conts, _, site = prompts[key]
+                    z = states["acquisition", donor]
+                    if len(z) == len(site["Y"]):
+                        example = dict(prompt=p, cont=conts[queries[donor].labels["gold"]], positions=site["Y"],
+                                       sources={layer: torch.from_numpy(z)})
+                        examples.append(example)
+                        buckets[len(z)].append(example)
+    if not examples:
+        return None
+    batches = []
+    for u in range(int(w.fit.updates)):
+        rng = random.Random(int(w.fit.seed) + u)
+        bucket = buckets[len(rng.choice(examples)["positions"])]
+        batches.append([rng.choice(bucket) for _ in range(int(w.fit.batch))])
+    fit_and_save(lm, out, fid, [layer], batches, lambda x: x, w.fit, seed=int(w.fit.seed),
+                 examples=len(examples), subjects=train)
+    return das.load(out / "frames", fid)[0]
+
+
+def write_takeovers(lm, block, adapter, rows, prompts, states, basis, e, info, recs, scores):
+    """Write the same query's acquisition state and a deep own-period donor into generated takeovers."""
+    from src.core.answer.candidates import read_closed_answer
+    from src.interventions import capture
+    from src.methods.controls import matched
+    from src.study.arms import interchange
+    from src.study.runner import Study, Unit, unit_rows
+    from src.studies.learning import ARMS
+
+    w, layer = e.writes, int(e.write_layer)
+    cs, acq, mid = w.controls, w.sources.acquisition, w.sources.in_tenure
+    period = int(ARMS[adapter][-1] == "A")
+    by, taps = defaultdict(list), {}
+    for r in rows:
+        if r.get("template") == w.template:
+            by[r["subject"]].append(r)
+
+    def read(u, tokens, done):
+        text = lm.answer_text(tokens)
+        identity = read_closed_answer(text, list(u.candidates), spacing_tolerant=True)["value"] if done else None
+        return {"text": text, "identity": identity, "done": done}
+
+    for subject, group in by.items():
+        if not (a := [r["time"] for r in group if r["period"] == 0]) or not (b := [r["time"] for r in group if r["period"] == 1]):
+            continue
+        h = (max(a) + min(b)) / 2
+        for r in group:
+            if r["period"] != period or r.get("identity") is None or r["identity"] != r["labels"].get("other"):
+                continue
+            key, year = r["unit"], r["time"]
+            ids, conts, prefix, sites = prompts[key]
+            valid = [g for g in group if g["labels"]["gold"] == r["labels"]["gold"]]
+            donor = max(valid, key=lambda g: abs(g["time"] - h))
+
+            def treatment(name, source, d):
+                z = states.get((source, d["unit"]))
+                if z is None or len(z) != len(sites["Y"]):
+                    return None
+                return interchange(name, basis, {layer: torch.from_numpy(z)}, sites["Y"], source=source,
+                                   source_unit=d["unit"], source_time=d["time"], layer=str(layer), site="Y")
+
+            arms = []
+            for name, source, d in ((acq, "acquisition", r), (mid, adapter, donor)):
+                if a := treatment(name, source, d):
+                    arms += [a, *(matched(a, kind, int(seed)) for kind, seed in cs.items())]
+            if not arms:
+                continue
+            u = Unit(key, subject, ids, conts, r["labels"],
+                     {"block": block, "adapter": adapter, "form": w.template, "time": year, "scenario": "controlled_write"})
+            study = Study(e.name, lambda: [u], lambda u: arms, read, COLUMNS,
+                          {"max_new": lm.new_tokens(int(w.max_new)), "batch": int(e.batch)})
+            wrote, scored = unit_rows(lm, study, u, info)
+            offset = len(recs)
+            recs.extend(dict(row=offset + i, **v) for i, v in enumerate(wrote))
+            scores.extend(dict(row=offset + v.pop("i"), **v) for v in scored)
+            if not sites["C"] or not w.get("offsets"):
+                continue
+            others = [g for g in group if g["time"] != year]
+            nearby = [min(others, key=lambda g: abs(g["time"] - year - shift)) for shift in w.offsets] if others else []
+            grid = {d["unit"]: d for d in nearby}
+            cached = {}
+            for d in (donor, *grid.values()):
+                if arm := treatment("calibration", adapter, d):
+                    patches, _ = arm.build([], None)
+                    if d["unit"] not in cached:
+                        after = capture(lm, [ids + prefix], sites["C"][-1:], layers=[int(e.read.calibration_layer)],
+                                        patches=[patches])
+                        cached[d["unit"]] = after[0, 0, 0].cpu().numpy()
+                    taps.setdefault((adapter, key), []).append((d["time"] - year, cached[d["unit"]]))
+    return taps
 
 
 def _run_controlled_wp(cfg: DictConfig, out: Path, info: dict) -> None:
@@ -793,41 +1122,63 @@ def _run_controlled_wp(cfg: DictConfig, out: Path, info: dict) -> None:
     from src.methods.lora import LoraRecipe, adapter_scan
     from src.models import load_model
 
+    from src.scenarios.two_holder import order_world
+    from src.studies.learning import order_queries
+    from src.study.learning import training_config
+
     e, run = cfg.study, Path(cfg.study.inputs.learning_run)
-    dated = [r for r in su.read_rows(run / "rows.jsonl") if r.get("form") == "valid_time" and r.get("time") is not None]
-    blocks = sorted({int(r["block"]) for r in dated if r.get("block") is not None})[:e.get("limit") or None]
+    dated = [dict(r, unit=r["question"]) for r in su.read_rows(run / "rows.jsonl")
+             if r.get("form") in ("record", "valid_time") and r.get("time") is not None]
+    blocks = sorted({int(r["block"]) for r in dated if r.get("block") is not None and r["arm"] == "acquisition"})
     recs, scores = [], []
     if not blocks:
         return _emit(recs, scores, out)
-    manifest = read_json(run / "manifest.json")["runs"][-1]["config"]["study"]
+    spec = training_config(run)
     lm = load_model(cfg.model)
-    n = len(lm.layers)
-    read_layer, write_layer = n - 1, n // 2
-    layers = sorted({read_layer, write_layer})
-    with adapter_scan(lm, LoraRecipe(**manifest["recipe"]), seed=int(manifest.get("lora_init", 20261023))) as load:
-        for block in blocks:
+    read_layer, write_layer = int(e.read.layer), int(e.write_layer)
+    layers = sorted({read_layer, int(e.read.calibration_layer), write_layer})
+    with adapter_scan(lm, LoraRecipe.from_config(spec.recipe), seed=int(spec.get("lora_init", 20261023))) as load:
+        for block in blocks[:e.get("limit") or None]:
             by_arm = defaultdict(list)
             for r in dated:
                 if int(r["block"]) == block:
                     by_arm[r["arm"]].append(r)
-            if not by_arm["acquisition"]:
-                continue
+            queries = {q.id: q for q in order_queries(spec, order_world(lm, spec, block)) if q.columns.get("time") is not None}
+            prompts = {qid: learned_prompt(lm, q) for qid, q in queries.items()}
+            year_states, taps = {}, {}
             vecs = {}
             for arm in ("acquisition", "NL", "OL", "OL+RB"):
                 ad = run / "adapters" / f"block{block}" / arm / "adapter.pt"
-                if not by_arm[arm] or not ad.exists():
+                if not by_arm[arm]:
                     continue
                 load(ad)
+                groups = defaultdict(list)
                 for r in by_arm[arm]:
-                    ids = list(lm.tokenize(r.get("prompt") or f"In {int(r['time'])}, who was the holder for {r['subject']}?").input_ids)
-                    pos = sorted({len(ids) - 1, max(0, len(ids) - 2)})
-                    acts = capture(lm, [ids], pos, layers=layers)[:, 0]
-                    for i, l in enumerate(layers):
-                        vecs[(arm, r["unit"], "C", l)] = acts[i, pos.index(len(ids) - 1)].float().cpu().numpy()
-                        vecs[(arm, r["unit"], "Y", l)] = acts[i, pos.index(max(0, len(ids) - 2))].float().cpu().numpy()
+                    ids, _, prefix, sites = prompts[r["unit"]]
+                    groups[len(ids) + len(prefix), len(sites["Y"]), bool(sites["C"])].append(r["unit"])
+                for (_, n_year, n_prefix), keys in groups.items():
+                    for i0 in range(0, len(keys), int(e.batch)):
+                        part = keys[i0:i0 + int(e.batch)]
+                        inputs = [prompts[k] for k in part]
+                        states = capture(lm, [ids + prefix for ids, _, prefix, _ in inputs],
+                                         [sites["Y"] + sites["C"][-1:] for _, _, _, sites in inputs],
+                                         layers=layers).float().cpu().numpy()
+                        for i, l in enumerate(layers):
+                            for j, k in enumerate(part):
+                                vecs[(arm, k, "Y", l)] = states[i, j, :n_year].mean(0)
+                                if l == write_layer and e.get("writes"):
+                                    year_states[(arm, k)] = states[i, j, :n_year].copy()
+                                if n_prefix:
+                                    vecs[(arm, k, "C", l)] = states[i, j, -1]
+                if e.get("writes"):
+                    if arm == "acquisition":
+                        basis = fit_order_write_frame(lm, block, prompts, queries, year_states, e, out)
+                    elif basis is not None:
+                        got = write_takeovers(lm, block, arm, by_arm[arm], prompts, year_states, basis, e, info, recs, scores)
+                        taps.update(got)
             res = _decode_block(by_arm["acquisition"], {k: by_arm[k] for k in ("NL", "OL", "OL+RB")}, vecs,
-                                read_layer, write_layer, int(e.pca_k))
-            controlled_rows(block, res, info, read_layer, recs, scores)
+                                e.read, write_layer, int(e.pca_k), taps)
+            controlled_rows(block, res, info, e.read.site, read_layer, recs, scores)
     _emit(recs, scores, out)
 
 

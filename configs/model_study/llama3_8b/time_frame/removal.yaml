@@ -1,0 +1,12 @@
+heads:
+  fixed: {Park_heads: [[18, 15], [23, 26]]}
+removal:
+  panels:
+    dated:
+      forms: {year_last: {kind: digit}}
+      per_form: 6
+      max_new: 24
+      incomplete: miss
+      exclude_dev: false
+      sites: [star, band]
+      heads: [Park_heads]

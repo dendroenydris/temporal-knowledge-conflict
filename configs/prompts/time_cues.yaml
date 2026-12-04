@@ -1,0 +1,28 @@
+# Time cue wording on a year-last question. Relative durations do not supply a reference year.
+bare: [present-bare, Pn, currently, this-year, last-year]
+controls: [present-bare, Pn, currently]
+forms:
+  currently: {auxiliary: is, when: currently}
+  this-year: {auxiliary: is, when: this year}
+  last-year: {auxiliary: was, when: last year}
+  present-bare: {auxiliary: is}
+  Pn: {auxiliary: was}
+  before: {auxiliary: was, when: before 2010}
+  after: {auxiliary: was, when: after 2010}
+  interval: {auxiliary: was, when: between 2010 and 2012}
+  decade: {auxiliary: was, when: in the 2010s}
+  march-2015: {auxiliary: was, when: in March 2015}
+  D15: {auxiliary: was, when: in 2015}
+  D10: {auxiliary: was, when: in 2010}
+  ago-1: {auxiliary: was, when: one year ago, ago: 1}
+  ago-5: {auxiliary: was, when: five years ago, ago: 5}
+  ago-10: {auxiliary: was, when: ten years ago, ago: 10}
+  now: {auxiliary: is, when: now}
+  is-serving: {auxiliary: is serving as}
+  used-to: {auxiliary: used to be}
+  formerly: {auxiliary: was formerly}
+  has-been: {auxiliary: has been}
+  had-been: {auxiliary: had been}
+  recently: {auxiliary: was recently}
+  will-be: {auxiliary: will be}
+  next-year: {auxiliary: will be, when: next year}

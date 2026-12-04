@@ -132,9 +132,17 @@ def form_text(row: Mapping, sp: Mapping) -> tuple[str, dict]:
     if not role or role not in text or text.count(cut) != 1 or not text.startswith("Who was "):
         raise ValueError(f"no time-form question for {row['state_id']}")
     head, instruction = text[:text.index(cut)], text[text.index(cut) + len(cut):]
-    t = sp["template_id"]
+    t = sp.get("template_id")
     lit = {"S": row["subject_surface"], "R": role}
-    if t == "P1":
+    if "auxiliary" in sp:
+        head = f"Who {sp['auxiliary']} " + head[len("Who was "):]
+        if when := sp.get("when"):
+            q, lit["Y"] = f"{head} {when}?{instruction}", when
+        else:
+            q = f"{head}?{instruction}"
+        if q.count(role) != 1:
+            lit.pop("R")
+    elif t == "P1":
         q = f"{head} in {sp['year']}?{instruction}"
         lit["Y"] = str(sp["year"])
     elif t == "Pn":

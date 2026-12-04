@@ -7,7 +7,6 @@ from functools import cache, lru_cache
 from itertools import combinations, product, zip_longest
 from pathlib import Path
 
-import torch
 from omegaconf import OmegaConf
 
 from src.core.predicates import known_at, unique_holder
@@ -55,6 +54,13 @@ def offsets(years):
             yield form, literal, k, y
 
 
+def wording_probe_subjects(years_by_history, subjects, count, *key):
+    """Hold out subjects with an offset between two of at least three elicited values."""
+    support = {subjects[h] for h, ys in years_by_history.items()
+               if len({g for _, g in ys.values()}) >= 3 and any(offsets(ys))}
+    return set(seeded_order(support, *key)[:count])
+
+
 def event_allowed(event, row):
     def norm(text):
         return re.sub(r"[^a-z0-9]+", " ", text.casefold()).strip().removeprefix("the ")
@@ -83,14 +89,6 @@ def retained_events(q, e):
             and (y := event_year(a.text)) is not None and 1990 <= y <= 2024 and y == event_year(b.text)]
 
 
-def natives(q, ids, e, max_new):
-    ids = list(dict.fromkeys(ids))
-    if not ids:
-        return {}
-    answers = q.model.generate([q.ids(s) for s in ids], max_new, batch_size=e.batch)
-    return {sid: q.read(sid, a.token_ids, a.stopped) for sid, a in zip(ids, answers)}
-
-
 def wordings(q, pool, events, e):
     """Choose each wording on probe subjects by their mean resolved-holder hit rate."""
     probes = {}
@@ -103,7 +101,7 @@ def wordings(q, pool, events, e):
         for spec in options:
             sid, gold = years[spec["resolved_year"]]
             probes[q.add(sid, spec)] = (spec["form"], spec["wording"], row["subject_id"], gold)
-    got = natives(q, probes, e, e.probe_max_new)
+    got = su.native_answers(q, probes, max_new=e.probe_max_new, batch=e.batch)
     values = defaultdict(lambda: defaultdict(list))
     for sid, (form, wording, subj, gold) in probes.items():
         a = got[sid]
@@ -118,8 +116,7 @@ class Pairs:
         self.q, self.e, self.head_routes = q, e, head_routes
         hs = histories(frames)
         self.subject = {h: q.rows[next(iter(ys.values()))[0]]["subject_id"] for h, ys in hs.items()}
-        support = {self.subject[h] for h, ys in hs.items() if len({g for _, g in ys.values()}) >= 3 and any(offsets(ys))}
-        probe = set(seeded_order(support, e.seed, "probe")[:e.probe_subjects])
+        probe = wording_probe_subjects(hs, self.subject, e.probe_subjects, e.seed, "probe")
         self.events = retained_events(q, e) if not head_routes else []
         self.wording = wordings(q, {h: ys for h, ys in hs.items() if self.subject[h] in probe}, self.events, e)
         self.hs = {h: ys for h, ys in hs.items() if self.subject[h] not in (probe | excluded)}
@@ -234,7 +231,7 @@ class Pairs:
 def qualified(q, groups, e, head_routes):
     """Requalify digit twins and choose a common source for all variants of a group."""
     needed = [sid for g in groups for sid in [g["b"], *(s for slot in g["slots"] for _, s, _, _, _ in slot)]]
-    native = natives(q, needed, e, e.max_new) if e.requalify else {}
+    native = su.native_answers(q, needed, max_new=e.max_new, batch=e.batch) if e.requalify else {}
 
     def valid(sid, gold, spec):
         if not e.requalify:

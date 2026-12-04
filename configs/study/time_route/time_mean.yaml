@@ -1,4 +1,4 @@
-# Test the subject route with the direct time set to the history mean at the input and every layer (CL:72; RS:26).
+# Test the subject route with the direct time set to the history mean at the input and every layer.
 defaults:
   - /study/time_route/route_cube@_here_
   - _self_
@@ -8,6 +8,7 @@ wrong_period: false
 positive_controls: false
 year_last: false
 estimands:
-  # Y1: mean_S; Y3: mean_both; r(Y1): mean_S~norm
   - {name: mean_cell_over_time, statistic: ratio, value: {margin: [source, base]}, by: [model, form, arm],
      arm: {arm: [mean_S, mean_mid, mean_both, mean_S~norm]}, against: {arm: mean_base}, denominator: {arm: time, against: native}}
+  - {name: mean_cell_hit_effect, statistic: difference, value: hit:source, by: [model, form, arm],
+     arm: {arm: [mean_S, mean_S~norm]}, against: mean_base}

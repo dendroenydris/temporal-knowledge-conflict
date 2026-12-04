@@ -1,4 +1,4 @@
-# All-layer state clamps, address versus period swaps, and line exchanges in varying keeper registries (CL:45; RS:26, RS:98).
+# All-layer state clamps, address versus period swaps, and line exchanges in varying keeper registries.
 # Rows are reads of one evaluation unit; the registry is the resampling unit.
 module: src.studies.time_route_keeper
 name: content_routing
@@ -6,8 +6,8 @@ variant: content_routing
 design: routing
 stages: [run, estimate]
 inputs:
-  units: ${latest:${paths.output_dir}/study/content_formation/${model.name}}/units.json
-  cf_forms: ${latest:${paths.output_dir}/study/content_formation/${model.name}}/forms.json
+  units: ${study_run:time_route/content_formation,${model.name}}/units.json
+  cf_forms: ${study_run:time_route/content_formation,${model.name}}/forms.json
   rows: null
 limit: null
 recapture: [seal]
@@ -18,14 +18,14 @@ batch: 64
 B: 10000
 seed: 20261121
 estimands:
-  # H->RG' .736, H->X+RQ0 .021 (period-swap donor), Y->RG' .444, Y->X+RQ0 .201: the donor period's value r_d
+  # change in hits on the donor period's value r_d under the route swaps, relative to native
   - {name: route_share, statistic: difference, value: hit:r_d, arm: {source: route, varying: true}, against: native, by: [model, form, arm]}
-  # O2 - D°: the address swap against the other-period swap, o_b, on every cell (all .000)
+  # the address swap against the other-period swap, hits on o_b by cell
   - {name: address_minus_other_period, statistic: difference, value: hit:o_b, arm: {source: address_swap, varying: true},
      against: {source: other_period_swap}, by: [model, form, cell]}
-  # O7: the line exchange at A + c_del, every layer, carries the other address's value o_b (.444)
+  # change in hits on the other address's value o_b under the all-layer line exchange at A + c_del
   - {name: line_exchange_share, statistic: difference, value: hit:o_b, arm: {arm: "line_exchange|A+c_del|all", varying: true}, against: native, by: [model, form]}
-  # CL:45 O8c/O8d: the learned span arms from the span-frame run.
+  # the learned span arms from the span-frame run.
   - {name: span_output_other_address, value: hit:o_d, arm: {arm: ["address_swap_complement", "address_swap_interchange"]},
      by: [model, form, arm]}
   - {name: span_output_other_address_lift, statistic: difference, value: hit:o_d,

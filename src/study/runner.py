@@ -45,6 +45,7 @@ class Study:
 def run_study(model, study: Study, out: Path, run: dict) -> None:
     """Append the rows and scores of every unit not yet in `out`/rows.jsonl."""
     rows_path, scores_path = out / "rows.jsonl", out / "scores.jsonl"
+    table.recover_unit(rows_path, scores_path)
     done = table.read(rows_path, "rows")
     seen, next_row = set(zip(*(done[c] for c in RESUME))), len(done)
     for u in study.units():
@@ -55,8 +56,7 @@ def run_study(model, study: Study, out: Path, run: dict) -> None:
             r["row"], next_row = next_row, next_row + 1
         for s in scores:
             s["row"] = recs[s.pop("i")]["row"]
-        table.append(rows_path, recs, "rows", study.columns)
-        table.append(scores_path, scores, "scores")
+        table.append_unit(rows_path, scores_path, recs, scores, study.columns)
 
 
 def _call(model, study, u, built, *, probe=False):
@@ -64,7 +64,7 @@ def _call(model, study, u, built, *, probe=False):
     call per prompt length."""
     e = study.engine
     rows = [Row(patches=g[0], edges=g[1], heads=g[2] if len(g) > 2 else None, score=not probe,
-                max_new=0 if probe else None, prompt=list(a.prompt or u.prompt), prefix_kv=a.prefix_kv,
+                max_new=0 if probe else u.data.get("max_new"), prompt=list(a.prompt or u.prompt), prefix_kv=a.prefix_kv,
                 continuations=list((a.candidates if a.candidates is not None else u.candidates).values()))
             for a, g in built]
     out = [None] * len(rows)
@@ -87,44 +87,47 @@ def unit_rows(model, study: Study, u: Unit, run: dict) -> tuple[list[dict], list
     first, later = [a for a in arms if a.control_kind not in MEASURED], [a for a in arms if a.control_kind in MEASURED]
     write, missing, results = {}, {}, {}
 
+    def key(a, name=None):
+        return (name or a.name, a.columns.get("source_unit"))
+
     def build(a, target):
         rec = []
         got = a.build(rec, target)
         if isinstance(got, str):
-            missing[a.name] = got
+            missing[key(a)] = got
             return None
-        write[a.name] = rec
+        write[key(a)] = rec
         return a, got
 
     def call(built):
-        results.update((a.name, res) for (a, _), res in zip(built, _call(model, study, u, built) if built else []))
+        results.update((key(a), res) for (a, _), res in zip(built, _call(model, study, u, built)))
 
     call([b for a in first if (b := build(a, None))])
-    single, multi = [], []
+    direct, multi = [], []
     for a in later:
-        src = write.get(a.control_of)
+        src = write.get(key(a, a.control_of))
         if not src:
-            missing[a.name] = f"no write record of {a.control_of}"
+            missing[key(a)] = f"no write record of {a.control_of}"
             continue
-        (multi if joint(a) else single).append((a, low.total_l2(src)))
-    built = [b for a, target in single if (b := build(a, {"total": target}))]
+        (multi if joint(a) else direct).append((a, {"records": src}))
+    built = [b for a, measured in direct if (b := build(a, measured))]
     for a, target in multi:
-        write[a.name], got = _match(model, study, u, a, target)
+        write[key(a)], got = _match(model, study, u, a, target)
         built.append((a, got))
     call(built)
     recs, scores = [], []
     base = {**run, "unit": u.id, "subject": u.subject, "labels": u.labels, "question": "base", **u.columns}
     for a in arms:
-        rec = write.get(a.name, [])
-        ctrl = write.get(a.control_of) if a.control_of else None
+        rec = write.get(key(a), [])
+        ctrl = write.get(key(a, a.control_of)) if a.control_of else None
         norm = low.total_l2(rec) if rec else None
         target = low.total_l2(ctrl) if ctrl and a.control_kind in MEASURED else None
         row = {**base, **a.columns, "arm": a.name, "role": a.role, "control_of": a.control_of,
                "control_kind": a.control_kind, "seed": a.seed, "write_norm": norm, "write_target": target,
                "match_error": abs(norm - target) / target if target and norm is not None else None}
-        res = results.get(a.name)
+        res = results.get(key(a))
         if res is None:
-            row["missing"] = missing.get(a.name, "not run")
+            row["missing"] = missing.get(key(a), "not run")
         else:
             row.update({"tokens": list(res.tokens), **study.read(u, res.tokens, res.done)})
             cands = a.candidates if a.candidates is not None else u.candidates
@@ -149,18 +152,20 @@ def first_divergent(i, tokens: dict, logprobs: dict, roles, pairs) -> list[dict]
     return out
 
 
-def _match(model, study, u, a, target):
+def _match(model, study, u, a, measured):
     """(write records, built) of a control on several layers whose total write is matched to `target`."""
+    target = low.total_l2(measured["records"])
     hist, lam = [], 1.0
     for _ in range(ATTEMPTS):
         rec = []
-        _call(model, study, u, [(a, a.build(rec, {"lam": lam}))], probe=True)
+        _call(model, study, u, [(a, a.build(rec, dict(measured, lam=lam)))], probe=True)
         hist.append((lam, low.total_l2(rec)))
         if target == 0 or abs(hist[-1][1] - target) / target <= low.TOLERANCE:
             break
         lam = low.next_joint_lambda(target, hist)
     rec = []
-    return rec, a.build(rec, {"lam": low.joint_match(target, hist)["lam"] if target else 0.0})
+    best = low.joint_match(target, hist)["lam"] if target else 0.0
+    return rec, a.build(rec, dict(measured, lam=best))
 
 
 def estimate_tables(rows, scores, estimands: list, out: Path, *, B: int, seed: int, run: dict,
@@ -190,6 +195,10 @@ def estimate(cfg, out: Path, module=None) -> None:
     """The config's estimands on its rows (`inputs.rows`, else this run's; `inputs.scores`, else those beside them); the
     module may define COLUMNS (row types), TRANSFORM(rows, scores, cfg) -> (rows, scores) and AFTER(est, cfg, out)."""
     e = cfg.study
+    for key in ("rows", "scores"):
+        source = e.inputs.get(key)
+        if source and not Path(source).is_file():
+            raise FileNotFoundError(f"study.inputs.{key}: {source}")
     path = Path(e.inputs.get("rows") or Path(out) / "rows.jsonl")
     if not e.estimands or not path.is_file() or not path.stat().st_size:   # nothing to estimate on
         return table.write_estimates(out, [], [])

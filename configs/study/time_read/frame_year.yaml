@@ -3,5 +3,5 @@ module: src.studies.time_read
 name: frame_year
 stages: [fit_frame_year]
 inputs:
-  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}
+  frames_run: ${study_run:time_frame/interchange,${model.name}}
 batch: 32

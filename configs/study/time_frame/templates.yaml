@@ -1,14 +1,14 @@
 # Whether the frozen year-last frames carry the asked time in other templates of the question: the M_T frames of the
-# interchange run (main layer and band) interchanged on the same pairs rendered as year-first (T1) and with a
-# rewritten instruction (T3), at each template's own read positions, against width-matched random frames and the dose.
+# interchange run (main layer and band) interchanged on the same pairs rendered as year-first and with a
+# rewritten instruction, at each template's own read positions, against width-matched random frames and the dose.
 # Cells use the pairs executed under every template.
 module: src.studies.time_frame
 name: templates
 stages: [run, estimate]
 inputs:
   materials: ["${paths.data_dir}/rebound/sample", "${paths.data_dir}/rebound/census_remainder"]
-  labels: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
-  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}   # frames, sites and pairs of the interchange run
+  labels: ${study_run:answers/planning_labels,${model.name}}/rows.jsonl
+  frames_run: ${study_run:time_frame/interchange,${model.name}}   # frames, sites and pairs of the interchange run
   rows: null
 name_caches: ["${paths.data_dir}/metadata/names/holder.json",
               "${paths.data_dir}/metadata/names/lenient.json"]
@@ -20,6 +20,7 @@ forms:
 run_forms: [year_last, year_first, alt_instruction]
 pairs:
   key: rq1-subspace-20261024
+  cross_relation: true
   quota: {MT-change: 4, MT-noop: 3, S_TJ0: 2, S_T0J: 2, S_TJ4: 2, agree-change: 1}
 sites: null            # from the frames run
 fit: {seed: 103}
@@ -33,10 +34,10 @@ limit: null
 B: 10000
 seed: 20261114
 estimands:
-  # RC:70 time_interchange_transfer: year_last band hit:M_T minus dose
+  # time_interchange_transfer: year_last band hit:M_T minus dose
   - {name: time_interchange_transfer, value: hit:MT, statistic: difference, arm: {arm: MT@band, form: year_last},
      against: "control:dose", where: [MT-change, every_form]}
-  # CL:35: band lift over the width-matched random frame per template; new template minus year_last; learned - dose
+  # band lift over the width-matched random frame per template; new template minus year_last; learned - dose
   - {name: band_lift, value: hit:MT, statistic: difference, arm: MT@band, against: "control:width", by: [form],
      where: [MT-change, every_form]}
   - {name: year_first_minus_year_last, value: hit:MT, statistic: did, params: {across: [form]}, against: "control:width",

@@ -1,4 +1,4 @@
-# Which attention heads carry the asked time (CL:32; RS:95): on year-last pairs read in both directions, a scan of
+# Which attention heads carry the asked time? On year-last pairs read in both directions, a scan of
 # every head's key/value substitution from the other year (receivers after the time) on the first dev_n requalified
 # pairs selects the top heads by the mean margin shift (top_k), with layer-matched random draws; on the other pairs
 # the chosen heads against the random sets, every head (all_heads) and every head from the question's own run
@@ -16,10 +16,13 @@ dev_n: 40
 top: 8
 draws: 8
 confirm: true
+key_removal: {treatment: year, control: nonyear}
 seed_key: YH
 max_new: 24
 estimands:
-  # CL:32: the 8 heads carry .83 of the transfer (E_RG minus its identity edit); share of the all-heads transfer
+  # transfer through the eight selected heads relative to the identity edit, and its share of the all-heads transfer
   - {name: heads_transfer, statistic: difference, value: hit:source, arm: heads, against: identity_E, by: [model, form]}
   - {name: heads_share, statistic: ratio, value: hit:source, arm: heads, against: identity_E, denominator: {arm: all_heads}, by: [model, form]}
   - {name: heads_minus_random, statistic: difference, value: hit:source, arm: heads, against: "control:random_set", by: [model, form]}
+  - {name: heads_screened, value: column:screened_heads, arm: all_heads}
+  - {name: key_removal_loss, value: other:base, arm: {arm: ["remove_keys:year", "remove_keys:nonyear"]}, by: [arm]}

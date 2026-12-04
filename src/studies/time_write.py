@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 import torch
 from scipy import stats as sps
-from omegaconf import DictConfig, OmegaConf
+from omegaconf import DictConfig
 
 from src.core import table
 from src.core.known import LEGACY_CATEGORIES
@@ -30,8 +30,8 @@ from src.study.sites import load_sites
 from src.study.units import k_folds
 from src.utils.hashing import seeded_key
 
-COLUMNS = {"own_time": bool, "target": str, "host_kind": str, "source_offset": int, "time_w": int, "pair": str,
-           "gold_by_year": dict, "natives": dict, "references": list, "anchors": list, "foreign": list}
+COLUMNS = {"donor": str, "own_time": bool, "target": str, "host_kind": str, "source_offset": int, "time_w": int, "pair": str,
+           "gold_by_year": dict, "window_holders": list, "natives": dict, "references": list, "anchors": list, "foreign": list}
 WINDOW = re.compile(r"window[+-]\d+@\w+")
 
 
@@ -62,6 +62,7 @@ def _host(rows) -> dict:
         mp = {int(y): (i if i in held and m_ is None else None) for y, i, m_ in zip(win["source_time"], win["identity"], win["missing"])}
         out[(m, u)] = {"kind": x["host_kind"], "gold": (x["labels"] or {}).get("gold"), "year": int(x["time"]),
                        "T_w": None if x["time_w"] is None else int(x["time_w"]), "G": G, "map": mp,
+                       "window_holders": set(x.get("window_holders") or ()),
                        "refs": list(x.get("references") or []), "rows": dict(zip(win["source_time"].astype(int), win.index)),
                        "natives": {int(y): c for y, c in (x.get("natives") or {}).items()}, "history": x["history"],
                        "subject": x["subject"], "model": m}
@@ -93,8 +94,11 @@ def _boundaries(h, hs):
 @outcome
 def map_boundary(rows, scores, field):
     """Per host and reference row, from the step fit of gold against not-gold along the reference's orientation:
-    inward (the boundary lies inside the gold tenure, Delta > 0) or wrong_side (the asked time is past it)."""
-    get = {"inward": lambda f: f["delta"][0] > 0, "wrong_side": lambda f: f["T_wrong_side"] == "yes"}[field]
+    inward or wrong_side indicators, the midpoint of a finite interval, or its possibly censored lower endpoint."""
+    get = {"inward": lambda f: f["delta"][0] > 0,
+           "wrong_side": lambda f: f["T_wrong_side"] == "yes",
+           "midpoint": lambda f: np.mean(f["delta"]) if np.isfinite(f["delta"]).all() else None,
+           "lower": lambda f: f["delta"][0]}[field]
     return _per_host(rows, lambda h, hs: [None if "insufficient" in f else get(f) for f in _boundaries(h, hs)])
 
 
@@ -120,13 +124,14 @@ def map_gold_any(rows, scores):
 def native_wrong(rows, scores):
     """At the year of a window write with a gold holder that is no host's asked time in the history (`anchors`): 1 if
     the history's native answer there is wrong-period, 0 if correct."""
-    def z(arm, y, g, n, anchors):
-        if not WINDOW.fullmatch(str(arm)) or y is None or int(y) in (anchors or ()) or not (g or {}).get(str(int(y))):
+    def z(arm, y, g, n, anchors, asked):
+        if (not WINDOW.fullmatch(str(arm)) or y is None or int(y) == asked or int(y) in (anchors or ())
+                or not (g or {}).get(str(int(y)))):
             return np.nan
         c = (n or {}).get(str(int(y)))
         return 1.0 if c == "wrong_period" else 0.0 if c == "correct" else np.nan
     return pd.Series([z(*x) for x in zip(rows["arm"], rows["source_time"], rows["gold_by_year"], rows["natives"],
-                                         rows["anchors"])], index=rows.index)
+                                         rows["anchors"], rows["time"])], index=rows.index)
 
 
 @where
@@ -201,7 +206,7 @@ def _features(rows, scores, hs, parts):
                 d += [cat == "correct", cat == "wrong_period", cat not in ("correct", "wrong_period", None), cat is None]
         if "map" in parts:
             s = by.get(r["row"], {})
-            others = [v for k, v in s.items() if k != g and k in {G.get(x) for x in mp}]
+            others = [v for k, v in s.items() if k != g and k in h["window_holders"]]
             margin = max(others) - s[g] if r["missing"] is None and g in s and others else np.nan
             valid = (x for x in sorted(mp) if mp[x] is not None)
             runs = [list(ys) for holder, ys in groupby(valid, mp.get) if holder == g]
@@ -219,7 +224,7 @@ def _features(rows, scores, hs, parts):
 
 
 @outcome
-def map_risk(rows, scores, features, key):
+def map_risk(rows, scores, features, cv):
     """Subject-held-out probability of a native wrong-period answer at a window year."""
     from sklearn.compose import ColumnTransformer
     from sklearn.impute import SimpleImputer
@@ -230,6 +235,8 @@ def map_risk(rows, scores, features, key):
     y = native_wrong(rows, scores)
     out = pd.Series(np.nan, index=rows.index)
     for m, r in rows[y.notna()].groupby("model"):
+        if len(r) < 10 or y[r.index].nunique() < 2:
+            continue
         C, D, rel = _features(r, scores, _host(rows[rows["model"] == m]), features)
         blocks, transforms = [C, D], []
         if C.shape[1]:
@@ -242,14 +249,14 @@ def map_risk(rows, scores, features, key):
         indicators = list(range(C.shape[1] + ("rel" in features), sum(b.shape[1] for b in blocks)))
         if indicators:
             transforms.append(("indicators", "passthrough", indicators))
-        fold = k_folds(r["subject"], f"{key}|{m}", 5, tag=None)
+        fold = k_folds(r["subject"], f"{cv['key']}|{cv['model'] or m}", int(cv["folds"]), tag="scan-cv")
         w = 1.0 / r["subject"].map(r["subject"].value_counts()).to_numpy(float)
         model = Pipeline([("features", ColumnTransformer(transforms)),
                           ("logit", LogisticRegression(C=1.0, max_iter=1000, tol=1e-10))])
         classes, p = grouped_cv_proba(np.column_stack(blocks).astype(object), y[r.index], r["subject"].map(fold),
                                       model, weights=w)
         if 1 in classes:
-            out[r.index] = p[:, list(classes).index(1)]
+            out[r.index] = np.round(p[:, list(classes).index(1)], 9)
         else:
             out[r.index] = np.where(np.isnan(p[:, 0]), np.nan, 0.0)
     return out
@@ -265,6 +272,8 @@ class Context:
         self.frames = su.FramesRun(e.inputs.frames_run, self.model)
         self.key, self.sites, self.q = self.frames.key, self.frames.sites, self.frames.questions
         self.fold, self.inner = self.frames.fold, self.frames.inner
+        if e.get("target_rule") not in (None, "incumbent"):
+            raise ValueError("time writes require the incumbent planning labels of the frames run")
         t = self.frames.known.table
         self.subject = dict(zip(t["history"], t["subject"]))
         self.relation = dict(zip(t["history"], t["relation_pid"]))
@@ -279,6 +288,7 @@ class Context:
                            "relation": r.relation} for r in t.itertuples()}
         self.max_new, self.stop_text, self.batch = self.model.new_tokens(int(e.get("max_new", 24))), self.q.stop_text, int(e.get("batch", 64))
         self._states = None
+        self.verified_correct = None
 
     def nearest(self, h, T, keep):
         ys = [y for y, g in self.gold[h].items() if y != T and keep(g, y)]
@@ -309,6 +319,10 @@ class Context:
         cand = [x for x in self.correct_at.get(y, []) if self.row[x]["fold"] == w["fold"] and self.row[x]["inner"] != w["inner"]
                 and self.row[x]["subject_id"] != w["subject_id"]]
         cand = sorted(cand, key=lambda x: seeded_key(self.key, "W2", w["state_id"], x))
+        if w.get("donor_candidates") is not None:
+            cand = cand[:w["donor_candidates"]]
+            if self.verified_correct is not None:
+                cand = [x for x in cand if x in self.verified_correct]
         return [x for x in cand if self.q.aligned(w["state_id"], x)][:n]
 
     def frame(self, site, fold):
@@ -334,10 +348,9 @@ class Context:
 
     def needed(self, hosts) -> list:
         """States the writes read: the hosts, donors at every year of their histories, prototype rows at those years."""
-        years = {y for w in hosts for y in self.gold[w["history_id"]]}
         out = {w["state_id"] for w in hosts}
         for w in hosts:
-            ys = years & set(self.gold[w["history_id"]])
+            ys = {w["T_w"]} if w.get("donor_candidates") is not None else set(self.gold[w["history_id"]])
             for rule in {"window", "edges"} & set(self.e.written):
                 ys |= set(scan_years(self.gold[w["history_id"]], w, rule, self.e.written[rule]))
             for y in ys:
@@ -357,6 +370,16 @@ def hosts(ctx, kind: str, limit) -> list[dict]:
         return [min(v, key=lambda r: seeded_key(ctx.key, tag, r["state_id"])) for _, v in sorted(by.items())]
     if kind == "mirror":
         rows = one_per_subject([r for r in ctx.correct() if r["T_w"] is not None], "mirror")
+    elif kind == "native_correct":
+        spec = ctx.e.native_correct
+        by = defaultdict(list)
+        for r in ctx.correct():
+            by[r["subject_id"]].append(r)
+        rows = []
+        for rs in by.values():
+            ordered = sorted(rs, key=lambda r: seeded_key(ctx.key, spec.plan_key, "ablation", r["state_id"]))
+            rows.extend(dict(r, donor_candidates=int(spec.donor_candidates))
+                        for r in ordered[:int(spec.per_subject)] if r["T_w"] is not None)
     elif kind == "not_elicited_one":
         rows = one_per_subject([w for w in ctx.wrong_period() if w["stratum"] == "not_elicited"], "scan-ne")
     elif kind == "matched_correct":
@@ -399,6 +422,9 @@ def window_arms(ctx, w, kind, spec, site, positions, years, recipient=None) -> l
     out = []
     for y in years:
         donors = ctx.donors(recipient or w, y)
+        if not donors and recipient is None:
+            out.append(Arm(f"window{y - c:+d}@{site}", op="interchange", build=lambda rec, measured: "no aligned donor",
+                           columns={**cols, "source_time": y, "source_offset": y - c}))
         for slot, donor in zip(("", "/b"), donors if y - c in (spec.get("second") or ()) else donors[:1]):
             a = interchange(f"window{y - c:+d}@{site}{slot}", B, {l: ctx.state(l, donor) for l in B}, positions, **cols,
                             source="donor", source_unit=donor, source_time=y, source_offset=y - c,
@@ -535,6 +561,7 @@ def donor_arms(ctx, w, rule, site, target, slots, positions) -> list:
         name = f"{rule}@{site}" + (f"/{target}" if target != "own" else "")
         out.append(interchange(name, B, {l: ctx.state(l, donor) for l in B}, positions, **cols, source="donor",
                                source_unit=slot, source_time=y, target=target, source_offset=y - w["year"],
+                               donor=donor,
                                **({"own_time": True} if rule == "same_time" and target == "own" and slot == "a" else {})))
     return out
 
@@ -544,6 +571,8 @@ def arms_of(ctx, e: DictConfig, w, kind, recipient=None):
     targets = ("own", "other") if kind == "mirror" else ("own",)
     out = []
     for rule, spec in e.written.items():
+        if kind not in spec.get("hosts", e.hosts):
+            continue
         own = (spec.get("per_host") or {}).get(kind) or {}     # a host kind's own sites and slots
         for site in own.get("sites", spec.sites):
             if rule in ("window", "edges"):
@@ -555,7 +584,8 @@ def arms_of(ctx, e: DictConfig, w, kind, recipient=None):
             elif rule == "mid_complement":
                 writes = complement_arms(ctx, w, site, positions)
             else:
-                writes = [a for t in targets for a in donor_arms(ctx, w, rule, site, t, list(own.get("slots", spec.slots)), positions)]
+                slots = list(own.get("slots", spec.slots))
+                writes = [a for t in spec.get("targets", targets) for a in donor_arms(ctx, w, rule, site, t, slots, positions)]
             for a in writes:
                 out.append(a)
                 for k, seeds in spec.controls.items():
@@ -565,9 +595,10 @@ def arms_of(ctx, e: DictConfig, w, kind, recipient=None):
 
 def unit_of(ctx, e, w, kind) -> Unit:
     sid = w["state_id"]
-    other = w["w"] if kind != "mirror" else w["gold_Tw"]
-    labels = {"gold": w["gold"], ("corr" if kind == "mirror" else "wp"): other}
-    if "beyond" in e.written and kind != "mirror":
+    correct = kind in ("mirror", "native_correct")
+    other = w["gold_Tw"] if correct else w["w"]
+    labels = {"gold": w["gold"], ("corr" if correct else "wp"): other}
+    if "beyond" in e.written and not correct:
         h3 = beyond_year(ctx.gold[w["history_id"]], w, set(ctx.cor[w["history_id"]].values()))
         labels["h3"] = h3[1] if h3[0] is not None else None
     labels = {k: v for k, v in labels.items() if v}
@@ -580,6 +611,7 @@ def unit_of(ctx, e, w, kind) -> Unit:
         qids = list(dict.fromkeys(qids + [G[y] for y in years if G.get(y)]))
         cols["gold_by_year"] = {str(y): g for y, g in G.items()}
     if "window" in e.written:
+        cols["window_holders"] = sorted({G[y] for y in scan_years(G, w, "window", e.written.window) if G[y]})
         cols.update(references=w.get("references"), anchors=sorted(ctx.anchors.get(w["history_id"], ())),
                     natives={str(r["year"]): LEGACY_CATEGORIES.get(r["relation"], r["relation"]) for r in ctx.row.values()
                              if r["history_id"] == w["history_id"]})
@@ -778,28 +810,40 @@ def study(cfg: DictConfig, out: Path) -> tuple[Study, Context]:
     by_id = {}
     for kind in e.hosts:
         for w in hosts(ctx, kind, e.get("limit")):
-            by_id[w["state_id"]] = (w, kind)
+            sid = w["state_id"]
+            key = f"{sid}|{kind}" if sid in by_id else sid
+            by_id[key] = (w, kind)
+    correct = [w for w, kind in by_id.values() if kind == "native_correct"]
+    if correct:
+        states = {w["state_id"] for w in correct}
+        states.update(d for w in correct for d in ctx.donors(w, w["T_w"], n=w["donor_candidates"]))
+        answers = su.native_answers(ctx.q, sorted(states), max_new=ctx.max_new, batch=ctx.batch)
+        ctx.verified_correct = {s for s, r in answers.items() if not r.get("missing") and r.get("identity") == ctx.row[s]["gold"]}
+        by_id = {k: (w, kind) for k, (w, kind) in by_id.items()
+                 if kind != "native_correct" or w["state_id"] in ctx.verified_correct}
     ctx.anchors = defaultdict(set)
     for w, k in by_id.values():
         if k in ("wrong_period_known", "matched_correct"):
             ctx.anchors[w["history_id"]].add(w["year"])
     rec, need = {}, ctx.needed([w for w, _ in by_id.values()])
     if e.get("mismatch"):
-        for sid, (w, k) in by_id.items():
+        for key, (w, k) in by_id.items():
             years = scan_years(ctx.gold[w["history_id"]], w, "edges", e.written.edges)
             r = mismatch_of(ctx, w, by_id.values(), years)
             if r is not None:
-                rec[f"{sid}|mismatch"] = (w, k, r)
+                rec[f"{key}|mismatch"] = (w, k, r)
                 need += [r["state_id"]] + [d for y in years for d in ctx.donors(r, y)]
     ctx.capture(need)
 
     def units():
         out = []
-        for w, k in by_id.values():
+        for key, (w, k) in by_id.items():
             u = unit_of(ctx, e, w, k)
+            if key != u.id:
+                u.data["sid"], u.id = u.id, key
             out.append(u)
-            if f"{u.id}|mismatch" in rec:
-                out.append(mismatch_unit(ctx, u, rec[f"{u.id}|mismatch"][2]))
+            if f"{key}|mismatch" in rec:
+                out.append(mismatch_unit(ctx, u, rec[f"{key}|mismatch"][2]))
         return out
     arms = lambda u: arms_of(ctx, e, *rec[u.id]) if u.id in rec else arms_of(ctx, e, *by_id[u.id])
     return Study(e.name, units, arms, read, COLUMNS, engine), ctx

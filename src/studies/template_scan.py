@@ -238,21 +238,18 @@ def native_support(q: su.Questions, form: str, r0: dict, native: dict, inputs) -
                  "applicability": sched["applicability"]}
     response = {"raw_text": native.get("text") or "", "identity_ids": list(native["ids"]), "truncated": native["truncated"],
                 "technical_missing": native.get("text") is None}
-    try:
-        row = classify_conflict(scheduled, response, inputs["parser"], inputs["support"][r0["history_id"]], inputs["member"])
-        mentioned = {m["id"] for m in row.get("mentions", []) if m.get("id")}
-        holders = list(row["inventory"]) + sorted((set(row["endorsed_ids"]) | mentioned) - set(row["inventory"]))
-        prompt = q.ids(sid)
-        banks = surface_banks(holders, inputs["surfaces"], lambda x: q.model.continuation_ids(prompt, x))
-        texts = [s["surface"] for b in banks.values() for s in b]
-        emitted = bool(row["raw_text"]) and row["completion"] not in ("technical_missing", "truncated")
-        scored = iter(q.model.score_continuations([prompt], [texts + ([row["raw_text"]] if emitted else [])])[0])
-        surfaces = {qid: [{**s, "score": next(scored).sum_logprob} for s in b] for qid, b in banks.items()}
-        last = next(scored, None)
-        em = None if last is None else {"token_ids": list(last.token_ids), "score": last.sum_logprob}
-        m = inventory_support(surfaces, row["inventory"], row["G"], row["U"], row["endorsed_ids"], extra_strings=[em] if em else [])
-    except Exception:
-        return None
+    row = classify_conflict(scheduled, response, inputs["parser"], inputs["support"][r0["history_id"]], inputs["member"])
+    mentioned = {m["id"] for m in row.get("mentions", []) if m.get("id")}
+    holders = list(row["inventory"]) + sorted((set(row["endorsed_ids"]) | mentioned) - set(row["inventory"]))
+    prompt = q.ids(sid)
+    banks = surface_banks(holders, inputs["surfaces"], lambda x: q.model.continuation_ids(prompt, x))
+    texts = [s["surface"] for b in banks.values() for s in b]
+    emitted = bool(row["raw_text"]) and row["completion"] not in ("technical_missing", "truncated")
+    scored = iter(q.model.score_continuations([prompt], [texts + ([row["raw_text"]] if emitted else [])])[0])
+    surfaces = {qid: [{**s, "score": next(scored).sum_logprob} for s in b] for qid, b in banks.items()}
+    last = next(scored, None)
+    em = None if last is None else {"token_ids": list(last.token_ids), "score": last.sum_logprob}
+    m = inventory_support(surfaces, row["inventory"], row["G"], row["U"], row["endorsed_ids"], extra_strings=[em] if em else [])
     return {k: m.get(k) for k in ("scores", "abs_margin", "m12")}
 
 

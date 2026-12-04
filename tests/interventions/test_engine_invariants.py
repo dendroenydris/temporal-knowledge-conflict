@@ -148,3 +148,75 @@ def test_prefix_keys_and_values_of_the_own_prompt_are_a_no_op(llama):
     assert differs(native, swapped)
 
 
+
+
+def test_same_named_donors_keep_their_outputs_and_control_norms(llama):
+    from src.methods.controls import matched
+    from src.study.arms import add
+    from src.study.runner import Study, Unit, unit_rows
+
+    pp = positions()
+    unit = Unit("u", "s", pp.input_ids, {"value": [7]})
+    arms = []
+    for slot, scale in (("a", 1), ("b", -3)):
+        arm = add("own", {0: scale * vectors(1)}, [pp.final], source_unit=slot)
+        arms.extend([arm, matched(arm, "dose", 104)])
+
+    def run_arms(selected):
+        study = Study("writes", lambda: [unit], lambda _: selected, lambda *_: {}, engine={"native": False, "max_new": 2})
+        return unit_rows(llama, study, unit, {})
+
+    rows, scores = run_arms(arms)
+    assert [r["source_unit"] for r in rows] == ["a", "a", "b", "b"]
+    assert rows[0]["write_norm"] != pytest.approx(rows[2]["write_norm"])
+    assert scores[0]["value"] != pytest.approx(scores[2]["value"])
+    for i in (0, 2):
+        single, reference = run_arms(arms[i:i + 2])
+        assert rows[i + 1]["write_target"] == pytest.approx(single[0]["write_norm"])
+        for j in (0, 1):
+            assert rows[i + j]["tokens"] == single[j]["tokens"]
+            assert scores[i + j]["value"] == pytest.approx(reference[j]["value"], abs=TOL)
+
+
+def test_capture_rejects_unapplied_patch(llama):
+    pp = positions()
+    for pad_width in (None, len(pp.input_ids) + 1):
+        with pytest.raises(ValueError, match="outside its prompt"):
+            capture(llama, [pp.input_ids], pp.read, width=pad_width, pad_id=0,
+                    patches=[[Patch(0, (len(pp.input_ids),), torch.tensor(1.0))]])
+
+
+def test_failed_hook_registration_restores_model(llama, monkeypatch):
+    from src.interventions import output_hooks
+    from src.interventions.heads import HeadEdits
+
+    pp = positions()
+    patch = Patch(0, pp.read, torch.tensor(1.0))
+    late = Patch(len(llama.layers), pp.read, torch.tensor(1.0))
+    block = pp.block_edges("AG", "Y", 0, len(llama.layers))
+    attention = llama.mixer(0)
+    layer = llama.layers[0]
+    old = (dict(layer._forward_hooks), dict(attention._forward_pre_hooks))
+    with pytest.raises(IndexError):
+        execute(llama, [Row([patch, late], edges=[block])], pp, prefix=None)
+    with pytest.raises(IndexError), output_hooks(llama, {0: lambda h: h, len(llama.layers): lambda h: h}):
+        pytest.fail("registration should fail before entering the context")
+    assert (dict(layer._forward_hooks), dict(attention._forward_pre_hooks)) == old
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("registration failed")
+
+    with monkeypatch.context() as m:
+        m.setattr(llama.mixer(1), "register_forward_pre_hook", fail)
+        with pytest.raises(RuntimeError, match="registration failed"):
+            capture(llama, [pp.input_ids], pp.read, edges=[[block]])
+    assert dict(attention._forward_pre_hooks) == old[1]
+
+    engine = HeadEdits(llama, pp.year, pp.final)
+    original = engine.mod.eager_attention_forward
+    previous = dict(attention.o_proj._forward_pre_hooks)
+    monkeypatch.setattr(llama.mixer(1).o_proj, "register_forward_pre_hook", fail)
+    with pytest.raises(RuntimeError, match="registration failed"):
+        record_heads(llama, pp.input_ids, pp.year, [pp.final])
+    assert engine.mod.eager_attention_forward is original
+    assert dict(attention.o_proj._forward_pre_hooks) == previous

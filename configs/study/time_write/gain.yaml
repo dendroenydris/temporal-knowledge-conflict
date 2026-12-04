@@ -1,11 +1,11 @@
-# CL:85: centred gains of a host's own time coordinates.
+# Centred gains of a host's own time coordinates.
 module: src.studies.time_gain
 name: gain
 stages: [run, estimate]
 inputs:
   rows: null
-  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}
-  scan_rows: ${latest:${paths.output_dir}/study/scan/${model.name}}/rows.jsonl
+  frames_run: ${study_run:time_frame/interchange,${model.name}}
+  scan_rows: ${study_run:time_write/scan,${model.name}}/rows.jsonl
 sites: {star: [23], band: [10, 12, 14, 16, 18, 20, 22]}
 layer_sites: {in: 16, star: 23, late: 28}
 model_key: llama3
@@ -28,3 +28,13 @@ estimands:
   - {name: mean_year_drift, value: column:year_drift, arm: {arm: ["Own:band:1.5", "Own:band:2", "Own:band:3"]}, statistic: gain_contrast, params: {union_seed: 20261023}, by: [model, form, stratum, arm]}
   - {name: nearest_year_drift, value: column:year_drift, arm: {arm: ["nearest_centre:1.5", "nearest_centre:2", "nearest_centre:3"]},
      statistic: gain_contrast, params: {union_seed: 20261023}, by: [model, form, stratum, arm]}
+  - {name: gain_hit_gold, value: hit:gold, statistic: gain_contrast, params: {union_seed: 20261023},
+     by: [model, form, stratum, arm], arm: {stratum: known, arm: [native, "Own:band:1.5", "Own:band:2", "Own:band:3",
+         "Rand:band:1.5", "Rand:band:2", "Rand:band:3", "Dose:band:2"]}}
+  - &gain_score {name: own_15_gold_score_minus_random, value: score:gold, statistic: gain_contrast,
+     arm: {arm: "Own:band:1.5", stratum: known}, against: "Rand:band:1.5",
+     params: {union_seed: 20261023}, by: [model, form, stratum]}
+  - {<<: *gain_score, name: own_2_gold_score_minus_random, arm: {arm: "Own:band:2", stratum: known},
+     against: "Rand:band:2"}
+  - {<<: *gain_score, name: own_3_gold_score_minus_random, arm: {arm: "Own:band:3", stratum: known},
+     against: "Rand:band:3"}

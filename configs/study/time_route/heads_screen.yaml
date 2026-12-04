@@ -1,4 +1,4 @@
-# The second head screen (merge 8): the same scan and top_k selection on the development subjects of Llama's heads
+# The second head screen: the same scan and top_k selection on the development subjects of Llama's heads
 # run, for a model whose head set is used downstream without a confirmation. Selections: heads/selection.json.
 # Run: python -m src.run study=time_route/heads_screen model=ministral3_8b
 defaults:
@@ -7,7 +7,7 @@ defaults:
 name: heads_screen
 unit_rows: heads/rows.jsonl
 inputs:
-  heads_dev: ${latest:${paths.output_dir}/study/heads/llama3_8b}/heads/selection.json
+  heads_dev: ${study_run:time_route/heads,llama3_8b}/heads/selection.json
 confirm: false
 stages: [run]
 estimands: []

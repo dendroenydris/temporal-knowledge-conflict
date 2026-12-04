@@ -1,6 +1,5 @@
-# Where the asked time is read for newly learned facts (merge 3: the localisation of learned_fact_time_route and the
-# year-patch readouts; CL:103): the full-state profile on the valid-time questions of each block of an order learning
-# run, under the block's acquisition adapter, in a wording whose answer is the identifier's number (its first token
+# Where the asked time is read for newly learned facts: the full-state profile on the valid-time questions of each
+# block of an order learning run, under the block's acquisition adapter, in a wording whose answer is the identifier's number (its first token
 # names the holder). Pairs: per entity and template the years two before and one after the switch. Shares per block
 # (ratio of sums over its directed pairs), blocks resampled; the interpolated layer where the read positions' share
 # reaches the time tokens'.
@@ -11,7 +10,7 @@ defaults:
 name: site_learned
 variant: site_learned
 inputs:
-  learning: ${latest:${paths.output_dir}/study/order/${model.name}}
+  learning: ${study_run:learning/order,${model.name}}
 adapter: acquisition
 templates:
   - "In the fictional records, who was the registrar of {subject} in {year}? Reply with the number only."
@@ -19,7 +18,7 @@ templates:
 answer: "{number}"
 limit_blocks: null
 estimands:
-  # CL:103: read positions (Q1) at L20 .27, L23 .58, L28 .94; crossing layer 22.1 (12 blocks)
+  # read-position shares and their crossing with the time-token shares, over 12 training blocks
   - {name: learned_share, statistic: ratio, value: {first_divergent_margin: [source, base]},
      arm: {op: set_state, role: treatment}, against: native, denominator: {arm: time, against: native},
      by: [model, form, span, layer], unit: block, params: {per_unit: ratio}}

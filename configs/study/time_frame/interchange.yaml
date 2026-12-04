@@ -5,7 +5,7 @@ name: interchange
 stages: [fit, run, estimate]
 inputs:
   materials: ["${paths.data_dir}/rebound/sample", "${paths.data_dir}/rebound/census_remainder"]
-  labels: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl   # the label pass of the year-last form
+  labels: ${study_run:answers/planning_labels,${model.name}}/rows.jsonl   # the label pass of the year-last form
   frames_run: null     # frames of another run (default: this run's)
   rows: null           # estimate: rows of another run (default: this run's)
 name_caches: ["${paths.data_dir}/metadata/names/holder.json",
@@ -14,19 +14,72 @@ form: year_last
 forms:
   year_last: {template: P1}
   words: {template: P1, year: words}
-source_forms:          # the source question in another form, read through the M_T frames (year-change pairs)
+  latest_dated: {reuse: year_last}
+source_forms:
   words: {per_recipient: 2}
+  latest_dated: {target: &recent {years: [2023, 2024]}, donor_year: latest}
+  currently: {target: *recent}
+  this-year: {target: *recent}
+  last-year: {target: *recent}
+  present-bare: {target: *recent}
+  Pn: {target: *recent}
+  before: {target: {before: 2010}}
+  after: {target: {after: 2010}}
+  interval: {target: {years: [2010, 2011, 2012]}}
+  decade: {target: {years: [2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019]}}
+  march-2015: {target: &year2015 {years: [2015]}, donor_year: 2015}
+  D15: {target: *year2015, donor_year: 2015}
+  D10: {target: {years: [2010]}, donor_year: 2010}
+  # Relative cues use 2024 for scoring only, not in the question.
+  ago-1: {target: {years: [2023]}}
+  ago-5: {target: {years: [2019]}}
+  ago-10: {target: {years: [2014]}}
+  now: {target: {years: [2024]}}
+  is-serving: {target: {years: [2024]}}
+  used-to: {target: &former {former: 2024}}
+  formerly: {target: *former}
+  has-been: {target: {before: 2025}}
+  had-been: {target: null}
+  recently: {target: null}
+  will-be: {target: {after: 2024}}
+  next-year: {target: {years: [2025]}}
+cue_pairs: {recipient_exclude_years: [2023, 2024], site: band, controls: {random_add: [104]}, max_new: 128}
+forms_config: ${paths.root}/configs/prompts/time_cues.yaml
+host_transfer:
+  form: Pn
+  tier: primary
+  support: ${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl
+  handover_margin: 2
+  other_targets: 3
+  sites: [band, star]
+  controls: {dose_by_layer: [104], width: [104]}
+  specificity_arm: MT@band
+requalify_pairs: true
 pairs:
+  # Subjects alternate between folds in hash order within four strata from the three models' year-last answers:
+  # whether any model correctly named two different holders of one history, and whether any model correctly
+  # named the valid holder of a wrong-period answer elsewhere in the same history.
+  partition: ${paths.root}/configs/splits/time_frame.json
+  eval_cap: {per_recipient: 12, keep_strata: [D_TJ, S_TJ0, S_T0J, S_TJ4], min_recipients: 30}
+  valid_donor_episode: true
   key: rq1-subspace-20261024     # seed key of folds, draws and schedules
-  quota: {MT-change: 4, MT-noop: 3, S_TJ0: 2, S_T0J: 2, S_TJ4: 2, agree-change: 1}   # pairs per base and stratum
+  training_exclude_years: [1992, 1997, 2002, 2007, 2012, 2017, 2022]
+  cross_relation: true
+  same_history: true
+  quota_unit: recipient
+  quota: {MT-change: 4, MT-noop: 3, S_TJ0: 2, S_T0J: 2, S_TJ4: 2, agree-change: 1,
+          same-subject: 2, xrel-MT-change: 2, Hout-MT-change: 2}
 sites: null            # in, star (main), late, band: configs/model_study/<model>/time_frame/interchange.yaml
 fit: {method: boundless, updates: 768, batch: 32, orthogonal_map: cayley, seed: 103, futility: true, check_seed: 104,
-      dev_subjects: 16, dev_limit: 150}
+      dev_fraction: 0.15, dev_min: 8, dev_cap: 0.25, dev_change: 32, dev_noop: 8}
+overlap: {label: MT, site: star, fold: 0, seeds: [101, 103]}
 frames:                # label x site x training fold (both) x seed; schedule: matched = one schedule for its labels
   - {label: [MT, MJ], site: [in, star, late]}
   - {label: MT, site: band}
-  - {label: [MT, MJ], site: band, schedule: matched}
+  - {label: MT, site: star, folds: [0], seeds: [101], evaluate: false}
+  - {label: [MT, MJ], site: band, schedule: matched, schedule_label: MJ}
 controls: {width: [104], dose: [104]}
+site_controls: {star: {width: [104, 105, 106]}}
 full_state: star
 max_new: 24
 batch: 64
@@ -34,11 +87,46 @@ limit: null            # first N recipients of the evaluation pairs
 B: 10000
 seed: 20261114
 estimands:
-  # RC:67 absolute_time_interchange, RC:68 episode_time_interchange (CL:30, RS:86): learned Delta minus dose Delta on D_TJ
+  # absolute-time and episode-time interchange: learned Delta minus dose Delta on D_TJ
   - {name: absolute_time_interchange, value: {hit_difference: [MT, MJ]}, statistic: difference, arm: MT@band-matched,
      against: "control:dose", where: D_TJ}
   - {name: episode_time_interchange, value: {hit_difference: [MT, MJ]}, statistic: difference, arm: MJ@band-matched,
      against: "control:dose", where: D_TJ}
-  # CL:36: donors with the year in words, band hit:M_T minus dose
+  # donors with the year in words, band hit:M_T minus dose
   - {name: word_donors_minus_dose, value: hit:MT, statistic: difference, arm: {arm: MT@band, source_form: words},
      against: "control:dose", where: MT-change}
+  - {name: cue_hit_learned, value: cue_target_hit, arm: {arm: MT@band, panel: cue},
+     by: [source_form]}
+  - {name: cue_hit_random_add, value: cue_target_hit, arm: {control_of: MT@band, control_kind: random_add, panel: cue},
+     by: [source_form]}
+  - {name: cue_hit_minus_random_add, value: cue_target_hit, statistic: difference, arm: {arm: MT@band, panel: cue},
+     against: "control:random_add", by: [source_form]}
+  - {name: cue_hit_minus_random_add_active_known, value: cue_target_hit, statistic: difference,
+     arm: {arm: MT@band, panel: cue, source_form: D15}, against: "control:random_add", where: active_known_cue}
+  - {name: digit_hit_learned, value: hit:MT, arm: MT@band, where: [MT-change, dated_source]}
+  - {name: digit_hit_random_width, value: hit:MT, arm: {control_of: MT@band, control_kind: width},
+     where: [MT-change, dated_source]}
+  - {name: word_hit_learned, value: hit:MT, arm: {arm: MT@band, source_form: words}, where: MT-change}
+  - {name: word_hit_random_width, value: hit:MT, arm: {control_of: MT@band, control_kind: width, source_form: words},
+     where: MT-change}
+  - {name: word_width_tick, value: hit:MT, statistic: mean_minus_paired_difference,
+     arm: {arm: MT@band, source_form: words}, against: "control:width", where: MT-change}
+  - {name: digit_hit_minus_dose, value: hit:MT, statistic: difference, arm: MT@band,
+     against: "control:dose", where: [MT-change, dated_source]}
+  - &matched_delta {name: matched_candidate_delta, value: {hit_difference: [MT, MJ]}, by: [arm], where: D_TJ,
+     arm: {arm: [MT@band-matched, MJ@band-matched, MT@band-matched~width/104, MJ@band-matched~width/104]}}
+  - {<<: *matched_delta, name: matched_candidate_delta_minus_width, statistic: difference, against: "control:width",
+     arm: {arm: [MT@band-matched, MJ@band-matched]}}
+  - {name: episode_only_hit_minus_dose, value: hit:MJ, statistic: difference, arm: MJ@band-matched,
+     against: "control:dose", where: S_T0J}
+  - &candidate_hits {name: candidate_hit_absolute, value: hit:MT, where: [S_TJ4, dated_source], by: [arm],
+     arm: {arm: [MT@band, MT@band~width/104]}}
+  - {<<: *candidate_hits, name: candidate_hit_episode, value: hit:MJ}
+  - {<<: *candidate_hits, name: candidate_hit_copy, value: hit:MA}
+  - {<<: *candidate_hits, name: candidate_hit_noop, value: hit:M0}
+  - {name: undated_write_hit, value: hit:MT, by: [arm], arm: {panel: time_transfer, default_target: false,
+     arm: [native, MT@band, MT@band~dose_by_layer, dated-native]}}
+  - {name: undated_write_minus_dose, value: hit:MT, statistic: difference,
+     arm: {panel: time_transfer, default_target: false, arm: MT@band}, against: "control:dose_by_layer"}
+  - {name: undated_write_specificity, value: column:time_specificity, by: [support_group],
+     arm: {panel: time_transfer, arm: MT@band, support_group: [high, low]}}

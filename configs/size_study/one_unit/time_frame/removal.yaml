@@ -2,5 +2,5 @@
 limit: 1
 B: 200
 heads: {name: S_PP, draws: 2}
-removal: {sites: [star, band], per_subject: 1, mean_rows: 4}
-fit: {updates: 2, batch: 4, dev_subjects: 1, dev_limit: 4}
+removal: {mean_rows: 4}
+fit: {updates: 2, batch: 4, dev_fraction: 0, dev_min: 1, dev_cap: 1, dev_change: 4, dev_noop: 4}

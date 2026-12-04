@@ -1,0 +1,14 @@
+{"arm":"native","unit":"layer1:Q1362216_P1308:2017","history":"layer1:Q1362216_P1308","subject":"Q1362216","time":2017,"relation":"correct","labels":{"gold":"Q467112"},"time_w":2013}
+{"arm":"native","unit":"layer1:Q15789_P286:2012","history":"layer1:Q15789_P286","subject":"Q15789","time":2012,"relation":"correct","labels":{"gold":"Q152107"},"time_w":1999}
+{"arm":"native","unit":"layer1:Q159_P35:2001","history":"layer1:Q159_P35","subject":"Q159","time":2001,"relation":"correct","labels":{"gold":"Q7747"},"time_w":1999}
+{"arm":"native","unit":"layer1:Q15921518_P1308:2014","history":"layer1:Q15921518_P1308","subject":"Q15921518","time":2014,"relation":"correct","labels":{"gold":"Q57356"},"time_w":2017}
+{"arm":"native","unit":"layer1:Q298_P35:1996","history":"layer1:Q298_P35","subject":"Q298","time":1996,"relation":"correct","labels":{"gold":"Q326"},"time_w":1993}
+{"arm":"native","unit":"layer1:Q160236_P1037:2021","history":"layer1:Q160236_P1037","subject":"Q160236","time":2021,"relation":"correct","labels":{"gold":"Q1338563"},"time_w":2017}
+{"arm":"native","unit":"layer1:Q1055_P6:1992","history":"layer1:Q1055_P6","subject":"Q1055","time":1992,"relation":"wrong_period","labels":{"gold":"Q71371"},"time_w":null}
+{"arm":"native","unit":"layer1:Q1149153_P1308:2010","history":"layer1:Q1149153_P1308","subject":"Q1149153","time":2010,"relation":"correct","labels":{"gold":"Q57542"},"time_w":2019}
+{"arm":"native","unit":"layer1:Q117_P35:2014","history":"layer1:Q117_P35","subject":"Q117","time":2014,"relation":"correct","labels":{"gold":"Q50678"},"time_w":2018}
+{"arm":"native","unit":"layer1:Q132551_P1037:2014","history":"layer1:Q132551_P1037","subject":"Q132551","time":2014,"relation":"correct","labels":{"gold":"Q311440"},"time_w":2016}
+{"arm":"native","unit":"layer1:Q29_P6:1992","history":"layer1:Q29_P6","subject":"Q29","time":1992,"relation":"correct","labels":{"gold":"Q156799"},"time_w":1997}
+{"arm":"native","unit":"layer1:Q33_P35:1992","history":"layer1:Q33_P35","subject":"Q33","time":1992,"relation":"correct","labels":{"gold":"Q29021"},"time_w":1995}
+{"arm":"native","unit":"layer1:Q1194749_P6:1992","history":"layer1:Q1194749_P6","subject":"Q1194749","time":1992,"relation":"correct","labels":{"gold":"Q156799"},"time_w":1997}
+{"arm":"native","unit":"layer1:Q1140848_P1308:2015","history":"layer1:Q1140848_P1308","subject":"Q1140848","time":2015,"relation":"wrong_period","labels":{"gold":"Q381157"},"time_w":2022}

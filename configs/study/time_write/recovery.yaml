@@ -1,5 +1,5 @@
 # Recovery of wrong-period answers by the contrast of the asked time against the answered holder's time: the
-# prototype difference mu(T) - mu(T_w) added inside the main-layer M_T frame (contrast@star, RC:74) and outside it
+# prototype difference mu(T) - mu(T_w) added inside the main-layer M_T frame (contrast@star) and outside it
 # (contrast_out@star), and as a shift of the band coordinates (contrast@band); controls: a random direction in the
 # write's own space (in_frame) and the same vector projected into a width-matched random frame (dose), both at the
 # write's actual L2. Run: python -m src.run study=time_write/recovery model=<model>
@@ -7,7 +7,7 @@ module: src.studies.time_write
 name: recovery
 stages: [run, estimate]
 inputs:
-  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}   # a time_frame interchange run
+  frames_run: ${study_run:time_frame/interchange,${model.name}}   # a time_frame interchange run
   rows: null           # estimate: rows of another run (default: this run's)
 form: year_last     # the question form of the frames run (configs/prompts)
 hosts: [wrong_period_known]

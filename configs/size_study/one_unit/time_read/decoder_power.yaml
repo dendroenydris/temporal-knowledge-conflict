@@ -1,2 +1,6 @@
-limit: 1
+# Capture states for six correct and one wrong-period subject per outer fold.
+inputs:
+  year_scan_run: ${paths.year_scan_example}
+  template_run: null
+limit: null
 B: 200

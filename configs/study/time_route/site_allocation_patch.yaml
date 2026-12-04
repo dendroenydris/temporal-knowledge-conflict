@@ -4,5 +4,5 @@ defaults:
   - _self_
 name: site_allocation_patch
 inputs:
-  learning: ${latest:${paths.output_dir}/study/allocation/${model.name}}
+  learning: ${study_run:learning/allocation,${model.name}}
 adapters: [B, H, U]

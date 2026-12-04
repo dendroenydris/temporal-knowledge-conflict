@@ -1,16 +1,21 @@
-# Decoder resolution on wrong-period rows (RS:119, CL:77): cross-fitted ridge_frame (reported default), pca_raw and
-# direction_raw (PLS1) decoders on scan captures; calibrated offset, W-directed offset, closer-to-WP share, MDE and
-# row-level SD.
+# Nested calendar probes on the native states of the two scan families.
 module: src.studies.time_read
 name: decoder_power
 mode: decoder_power
 stages: [run, estimate]
 inputs:
-  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}
+  frames_run: ${study_run:time_frame/interchange,${model.name}}
+  year_scan_run: ${study_run:time_write/scan,${model.name}}
+  template_run: ${study_run:time_write/templates,${model.name}}
   rows: null
   scores: null
-form: P1
-decoders: [ridge_frame, pca_raw, direction_raw]
+forms: {year_scan: P1, templates: [P0, P1]}
+decoders: {ridge: frame, pca: raw, pls: raw, digit: frame, helix: frame}
+grids:
+  ridge: [300, 100, 30, 10, 3, 1, .3, .1, .03, .003, .0003, .000003]
+  pca: [1, 2, 3, 5, 8, 16]
+  pls: [1, 2, 3]
+years: [1990, 2024]
 limit: null
 B: 10000
 seed: 20261114
@@ -22,13 +27,7 @@ estimands:
   - {name: w_directed_offset_wp, value: directed_offset:o_tilde, arm: {relation: wrong_period}, by: [source, arm, form]}
   - {name: w_directed_offset_wp_mde, value: directed_offset:o_tilde, statistic: detectable,
      arm: {relation: wrong_period}, by: [source, arm, form]}
-  - {name: w_directed_offset_wp_by_stratum, value: directed_offset:o_tilde, arm: {relation: wrong_period},
-     by: [source, arm, form, stratum]}
-  - {name: w_directed_offset_wp_by_stratum_mde, value: directed_offset:o_tilde, statistic: detectable,
-     arm: {relation: wrong_period}, by: [source, arm, form, stratum]}
-  - {name: closer_to_wp_share, value: closer_to_wp, arm: {relation: [wrong_period, correct]},
-     by: [source, arm, form, relation]}
-  - {name: closer_share_wp_minus_correct, value: closer_to_wp, statistic: two_group_difference,
-     arm: {relation: wrong_period}, against: {relation: correct}, by: [source, arm, form]}
+  - {name: exact_year, value: exact_year, statistic: ratio, arm: {relation: correct}, by: [source, arm, form],
+     params: {per_unit: rows}}
   - {name: row_level_sd, value: decoded:o_tilde, statistic: sd, arm: {relation: [wrong_period, correct]},
      by: [source, arm, form, relation], params: {ddof: 1}}

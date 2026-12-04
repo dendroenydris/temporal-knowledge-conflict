@@ -1,5 +1,5 @@
 # Donor writes through the M_T frame (main layer and band) on wrong-period rows known at another time and on one
-# native-correct mirror row per subject: the asked time itself (same_time, RC:73; controls: a width-matched random
+# native-correct mirror row per subject: the asked time itself (same_time, with a width-matched random
 # frame and its dose at the write's actual L2) and in-tenure years of the target holder (mid, far; controls: an
 # in-frame random direction and the random-frame dose). Mirror rows write the own tenure and the T_w holder's, at the
 # main layer with donor a only.
@@ -7,15 +7,19 @@ module: src.studies.time_write
 name: writes
 stages: [run, estimate]
 inputs:
-  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}   # a time_frame interchange run
+  frames_run: ${study_run:time_frame/interchange,${model.name}}   # a time_frame interchange run
   rows: null
 form: year_last     # the question form of the frames run (configs/prompts)
-hosts: [wrong_period_known, mirror]
+target_rule: incumbent
+hosts: [wrong_period_known, mirror, native_correct]
+native_correct: {per_subject: 6, donor_candidates: 2, plan_key: llama3}
 limit: null
 written:
-  same_time: {sites: [star, band], slots: [a, b], per_host: {mirror: {sites: [star], slots: [a]}}, controls: {width: [104], dose: [104]}}
-  mid: {sites: [star, band], slots: [a, b], per_host: {mirror: {sites: [star], slots: [a]}}, controls: {in_frame: [104], dose: [104]}}
-  far: {sites: [star, band], slots: [a, b], per_host: {mirror: {sites: [star], slots: [a]}}, controls: {in_frame: [104], dose: [104]}}
+  same_time: {hosts: [wrong_period_known, mirror], sites: [star, band], slots: [a, b], per_host: {mirror: {sites: [star], slots: [a]}}, controls: {width: [104], dose: [104]}}
+  mid: {hosts: [wrong_period_known, mirror], sites: [star, band], slots: [a, b], per_host: {mirror: {sites: [star], slots: [a]}}, controls: {in_frame: [104], dose: [104]}}
+  far: {hosts: [wrong_period_known, mirror], sites: [star, band], slots: [a, b], per_host: {mirror: {sites: [star], slots: [a]}}, controls: {in_frame: [104], dose: [104]}}
+  wrong_period_time: {hosts: [native_correct], targets: [other], sites: [star, band], slots: [a],
+                      controls: {width: [104], dose: [104]}}
 B: 10000
 seed: 20261114
 estimands:
@@ -27,3 +31,20 @@ estimands:
   - {name: in_tenure_minus_in_frame, value: hit:gold, statistic: difference, by: [arm],
      arm: {arm: [mid@star, far@star, mid@band, far@band], host_kind: wrong_period_known}, against: control:in_frame}
   - {name: corruption_hit_other, value: hit:corr, by: [arm], arm: {arm: [mid@star/other, far@star/other], host_kind: mirror}}
+  - &same_band {name: same_time_band_minus_dose, value: hit:gold, statistic: difference, where: has_time_w,
+     arm: {arm: same_time@band, source_unit: a, host_kind: wrong_period_known}, against: "control:dose",}
+  - {<<: *same_band, name: same_time_band_hit_gold, statistic: mean, against: null, by: [arm],
+     arm: {arm: [same_time@band, same_time@band~dose], source_unit: a, host_kind: wrong_period_known}}
+  - {<<: *same_band, name: same_time_native_hit_gold, statistic: mean, against: null,
+     arm: {arm: native, host_kind: wrong_period_known}}
+  - {<<: *same_band, name: same_time_band_margin_minus_dose, value: {margin: [gold, wp]}}
+  - &far_effect {name: far_minus_requested_main, value: hit:gold, statistic: did,
+     arm: [{arm: far@star, host_kind: wrong_period_known}, {arm: same_time@star,
+     host_kind: wrong_period_known, source_unit: a}],
+     against: ["control:in_frame", "control:dose"]}
+  - {<<: *far_effect, name: far_minus_requested_band,
+     arm: [{arm: far@band, host_kind: wrong_period_known}, {arm: same_time@band,
+     host_kind: wrong_period_known, source_unit: a}]}
+  - {name: correct_other_time_minus_dose, value: hit:corr, statistic: difference, by: [arm],
+     arm: {arm: [wrong_period_time@star/other, wrong_period_time@band/other], source_unit: a, host_kind: native_correct},
+     against: control:dose}

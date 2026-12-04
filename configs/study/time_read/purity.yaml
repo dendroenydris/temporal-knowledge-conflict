@@ -1,11 +1,11 @@
-# Subspace decoding purity (RS:90, RS:94, CL:33) and native-error read (CL:62): 5-fold subject-held-out ridge probes
+# Subspace decoding purity and native-error read: 5-fold subject-held-out ridge probes
 # on main-layer frame coordinates vs width-matched random frames (year R^2, relation and subject accuracy).
 module: src.studies.time_read
 name: purity
 mode: purity
 stages: [run, estimate]
 inputs:
-  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}
+  frames_run: ${study_run:time_frame/interchange,${model.name}}
   rows: null
   scores: null
 form: P1

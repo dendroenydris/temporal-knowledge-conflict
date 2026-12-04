@@ -23,6 +23,20 @@ INF = float("inf")
 HELD = {"asked", "other_holder", "applicability_uncertain"}
 
 
+def learned_prompt(model, q):
+    """Dated input, candidate continuations, and time, read and shared answer-prefix positions."""
+    from os.path import commonprefix
+
+    p = model.tokenize(q.text, {"time": str(q.columns["time"])})
+    ids = list(p.input_ids)
+    conts = {h: model.continuation_ids(ids, c) for h, c in q.candidates.items()}
+    prefix = commonprefix(list(conts.values()))
+    a, b = p.spans["time"]
+    sites = {"Y": list(range(a, b)), "R": list(range(b, len(ids))),
+             "C": list(range(len(ids), len(ids) + len(prefix)))}
+    return ids, conts, prefix, sites
+
+
 def held_identity(native):
     """The one holder a native answer names when its category is a held one, else None."""
     ids = native.get("ids") or []
@@ -214,7 +228,8 @@ def futility(model, change: list[dict], every: list[dict], *, seed: int, pad: in
                     per.setdefault(x["unit"], {}).setdefault(name, []).append(float(h))
         diffs = np.array([np.mean(v["learned"]) - np.mean(v["random"]) for _, v in sorted(per.items())])
         lift, lo, hi = boot(diffs, B, seed)
-        return {"ce_dev": ce, "lift": lift, "lift_ci": [lo, hi], "widths": {l: int(b.shape[0]) for l, b in bases.items()}}
+        hit = np.mean([h for x in per.values() for h in x["learned"]])
+        return {"ce_dev": ce, "hit_learned": float(hit), "lift": lift, "lift_ci": [lo, hi], "widths": {l: int(b.shape[0]) for l, b in bases.items()}}
     return check
 
 
@@ -237,6 +252,6 @@ def fit_and_save(model, out: Path, fid: str, layers, batches: list, example, cfg
                          check=check, spans=spans)
     meta = {"id": fid, **meta, "layers": layers, "widths": {l: int(B.shape[0]) for l, B in bases.items()},
             "fit_status": log["status"], "stopped_at": log["stopped_at"], "checks": log["checks"],
-            "loss_last": log["loss"][-1:], "seconds": log["seconds"]}
+            "loss_last": log["loss"][-1:], "training_hit_last_batch": log["hit"][-1], "seconds": log["seconds"]}
     das.save(out / "frames", fid, bases, meta)
     append_jsonl(out / "fits.jsonl", {k: meta[k] for k in ("id", "widths", "fit_status", "stopped_at", "examples")})

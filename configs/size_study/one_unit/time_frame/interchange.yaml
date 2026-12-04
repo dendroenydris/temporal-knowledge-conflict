@@ -1,4 +1,4 @@
-# One recipient, two-update fits (size=one_unit).
-limit: 1
-fit: {updates: 2, batch: 4, dev_subjects: 1, dev_limit: 4, futility: false}
+# Two recipients cover same-subject and cross-subject pairs.
+limit: 2
+fit: {updates: 2, batch: 4, dev_fraction: 0, dev_min: 1, dev_cap: 1, dev_change: 4, dev_noop: 4, futility: false}
 B: 200

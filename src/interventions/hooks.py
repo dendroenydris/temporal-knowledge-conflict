@@ -54,26 +54,28 @@ class Patching:
     """Context manager applying per-row patches (`rows[b]`) on forwards covering their positions; `check_once()` verifies exact count."""
 
     def __init__(self, model, rows: Sequence[Sequence[Patch] | None], offset: int = 0):
-        self.offset, self.handles = offset, []
+        self.offset = offset
         self.applied: dict[tuple[int, int], int] = defaultdict(int)
         self.expected = {(b, i) for b, ps in enumerate(rows) for i in range(len(ps or ()))}
         by_layer = defaultdict(list)
         for b, ps in enumerate(rows):
             for i, p in enumerate(ps or ()):
                 by_layer[p.layer].append((b, i, p))
-        for layer, items in by_layer.items():
-            def hook(module, args, output, items=items):
-                h = _hidden(output)
-                h = self._apply(h, items)
-                return _replace(output, h)
-            if layer == INPUT:
-                def pre(module, args, kwargs, items=items):
-                    if args:
-                        return (self._apply(args[0], items), *args[1:]), kwargs
-                    return args, {**kwargs, "hidden_states": self._apply(kwargs["hidden_states"], items)}
-                self.handles.append(model.layers[0].register_forward_pre_hook(pre, with_kwargs=True))
-            else:
-                self.handles.append(model.layers[layer].register_forward_hook(hook))
+        with contextlib.ExitStack() as hooks:
+            for layer, items in by_layer.items():
+                def hook(module, args, output, items=items):
+                    h = _hidden(output)
+                    h = self._apply(h, items)
+                    return _replace(output, h)
+                if layer == INPUT:
+                    def pre(module, args, kwargs, items=items):
+                        if args:
+                            return (self._apply(args[0], items), *args[1:]), kwargs
+                        return args, {**kwargs, "hidden_states": self._apply(kwargs["hidden_states"], items)}
+                    hooks.callback(model.layers[0].register_forward_pre_hook(pre, with_kwargs=True).remove)
+                else:
+                    hooks.callback(model.layers[layer].register_forward_hook(hook).remove)
+            self._hooks = hooks.pop_all()
 
     def _apply(self, h, items):
         q = h.shape[1]
@@ -97,9 +99,7 @@ class Patching:
         return self
 
     def __exit__(self, *exc):
-        for h in self.handles:
-            h.remove()
-        self.handles.clear()
+        self._hooks.close()
 
 
 def capture(model, prompts: Sequence[Sequence[int]], positions: Sequence[int] | Sequence[Sequence[int]], *,
@@ -123,8 +123,12 @@ def capture(model, prompts: Sequence[Sequence[int]], positions: Sequence[int] | 
     layers = list(range(len(model.layers))) if layers is None else list(layers)
     got = {}
     with contextlib.ExitStack() as stack, torch.no_grad():
-        if patches:  # registered before the capture hooks, so the captured outputs are the patched ones
-            stack.enter_context(Patching(model, patches))
+        patching = None
+        if patches:
+            for prompt, edits in zip(rows, patches, strict=True):
+                if any(pos < 0 or pos >= len(prompt) for edit in edits or () for pos in edit.positions):
+                    raise ValueError("patch position outside its prompt")
+            patching = stack.enter_context(Patching(model, patches))
         kw = {}
         if pad_id is not None:
             kw["attention_mask"] = torch.tensor([[1] * len(r) + [0] * (width - len(r)) for r in rows], device=dev)
@@ -138,6 +142,10 @@ def capture(model, prompts: Sequence[Sequence[int]], positions: Sequence[int] | 
         if attentions is not None:
             kw["output_attentions"] = True
         result = model.hf_model(input_ids=ids, use_cache=False, logits_to_keep=1, **kw)
+        if patching is not None:
+            patching.check_once()
+        if missing := set(layers) - got.keys():
+            raise RuntimeError(f"capture hooks did not run at layers {sorted(missing)}")
         if attentions is not None:
             attentions.extend(result.attentions)
         emb = model.hf_model.get_input_embeddings()(ids)[at].float() if include_input else None
@@ -193,10 +201,8 @@ def resume(model, layer: int, hidden: torch.Tensor, attention_mask: torch.Tensor
 @contextlib.contextmanager
 def output_hooks(model, fns: dict[int, Callable[[torch.Tensor], torch.Tensor]]):
     """Forward hooks replacing block-l outputs by fns[l](output) (differentiable, every forward)."""
-    handles = [model.layers[l].register_forward_hook(lambda m, a, o, f=f: _replace(o, f(_hidden(o)))) for l, f in fns.items()]
-    try:
+    with contextlib.ExitStack() as hooks:
+        for layer, fn in fns.items():
+            handle = model.layers[layer].register_forward_hook(lambda m, a, o, f=fn: _replace(o, f(_hidden(o))))
+            hooks.callback(handle.remove)
         yield
-    finally:
-        for h in handles:
-            h.remove()
-

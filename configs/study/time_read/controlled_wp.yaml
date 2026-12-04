@@ -1,24 +1,48 @@
-# Controlled wrong-period year decoding under LoRA adapters (CL:114, CL:115): per-block PCA / within-holder year
+# Controlled wrong-period year decoding under LoRA adapters: per-block PCA / within-holder year
 # decoders on the acquisition and arm captures of a controlled_wp_mechanism readout; block bootstrap over blocks.
 module: src.studies.time_read
 name: controlled_wp
 mode: controlled_wp
 stages: [run, estimate]
 inputs:
-  learning_run: ${latest:${paths.output_dir}/study/order/${model.name}}
+  learning_run: ${study_run:learning/order,${model.name}}
   rows: null
   scores: null
 form: valid_time
+read: {site: C, layer: 23, decoder: D_acq, calibration_layer: 23}
+write_layer: 20
+writes:
+  template: Q1
+  split_key: 20261026
+  sources: {acquisition: same_query_acquisition, in_tenure: deep_in_tenure}
+  controls: {dose: 104}
+  fit: {updates: 768, batch: 32, seed: 103, orthogonal_map: cayley, futility: false}
+  offsets: [-10, -5, 5, 10]
+  max_new: 24
 pca_k: 32          # PCA components of the year decoders (at most the rows and dimensions available)
+batch: 32
 limit: null
 B: 10000
 seed: 20261114
 estimands:
   - {name: shift_itt, value: decoded:shift_itt, arm: {op: controlled_read}, by: [arm, site, layer], unit: block}
-  - {name: shift_did_matched, value: decoded:shift_did_matched, arm: {op: controlled_read}, by: [arm, site, layer],
-     unit: block}
+  - {name: shift_did_matched, value: decoded:shift_did_matched, arm: {op: controlled_matched}, by: [arm, site, layer, decoder],
+     unit: block, within: [subject]}
   - {name: handover_jump, value: decoded:handover_jump, arm: {op: controlled_read}, by: [arm, site, layer, decoder],
      unit: block}
   - {name: year_site_slope_diff, value: decoded:year_site_slope_diff, arm: {op: controlled_read}, by: [arm], unit: block}
   - {name: decoder_validity_r2, value: decoded:validity_r2, arm: {op: controlled_validity}, by: [arm, site, layer],
      unit: block}
+  - {name: decoder_calibration_slope, value: decoded:calibration_slope, arm: {op: controlled_validity},
+     by: [arm, site, layer], unit: block}
+  - {name: takeover_recovery, value: hit:gold, arm: {scenario: controlled_write, role: [treatment, control]},
+     by: [adapter, arm], unit: block, within: [subject]}
+  - {name: takeover_native_margin, value: {margin: [gold, other]}, arm: {scenario: controlled_write, arm: native},
+     by: [adapter], unit: block, within: [subject]}
+  - {name: takeover_margin_minus_dose, value: {margin: [gold, other]},
+     arm: {scenario: controlled_write, arm: ["${study.writes.sources.acquisition}", "${study.writes.sources.in_tenure}"]},
+     against: control:dose,
+     statistic: difference, by: [adapter, arm], unit: block, within: [subject]}
+  - &transfer {name: write_transfer_slope, value: decoded:write_transfer_slope, arm: {op: controlled_read, decoder: D_acq},
+     by: [arm], unit: block}
+  - {<<: *transfer, name: write_transfer_mde, statistic: normal_mde, params: {power: 0.8, level: 0.95}}

@@ -1,19 +1,21 @@
-# Paired year offset (RS:119, CL:81): fold-routed ridge decoder on band-frame coordinates; wrong-period rows against
+# Paired year offset: fold-routed ridge decoder on band-frame coordinates; wrong-period rows against
 # same-history matched correct comparators (|dT| <= 2, same handover-distance bin) and same-year cross-subject pool.
 module: src.studies.time_read
 name: paired_offset
 mode: paired_offset
 stages: [run, estimate]
 inputs:
-  template_run: ${latest:${paths.output_dir}/study/time_write/templates/${model.name}}
-  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}
-  known: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
+  year_scan_run: null
+  template_run: ${study_run:time_write/templates,${model.name}}
+  frames_run: ${study_run:time_frame/interchange,${model.name}}
+  known: ${study_run:answers/planning_labels,${model.name}}/rows.jsonl
   support: ${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl
   rows: null
   scores: null
 forms: [P0, P1]
 answer_format: default
-layers: [10, 12, 14, 16, 18, 20, 22]
+layers: null
+crossing_score_window: 5
 limit: null
 B: 10000
 seed: 20261114

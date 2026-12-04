@@ -1,8 +1,8 @@
-# Heads and the frame (merge 8): the offset donors of surface_forms (F1-A: conflict donor conf, its year-last twins at
+# Heads and the frame: the offset donors of surface_forms (conflict donor conf, its year-last twins at
 # the resolved year cal and at the written year lex) interchanged through the outputs of the 8 year heads (heads:S_PP;
 # heads:S_PP:matched_band at the band frame's strength) and through the M_T frames (MT@band, MT@star, MT@star:S_PP
 # inside the heads' write space). lambda = (D_conf - D_lex) / (D_cal - D_lex), D = hit cal - hit lit: the share of the
-# resolved year a route carries (CL:34, RS:91). Units: the pair group; resampled: the recipient subject.
+# resolved year a route carries. Units: the pair group; resampled: the recipient subject.
 # To re-estimate saved rows, set study.stages=[estimate] and study.inputs.rows.
 defaults:
   - /study/time_frame/surface_forms@_here_
@@ -10,13 +10,13 @@ defaults:
 name: head_routes
 head_routes: true
 inputs:
-  heads: ${latest:${paths.output_dir}/study/heads/${model.name}}/heads/selection.json
+  heads: ${study_run:time_route/heads,${model.name}}/heads/selection.json
 form: F1a
 B: 10000
 seed: 20261114
 estimands:
-  # CL:34, RS:91: lambda of the head route minus that of a frame route (L -.223, M -.421 against the band;
-  # L -.255 strength-matched; M -.381 against the main layer, -.353 against the head-span frame)
+  # lambda of the head route minus that of the band frame (also with strength matching), the main-layer frame,
+  # or the head-span frame
   - {name: head_minus_band_lambda, statistic: ratio, value: {hit_difference: [cal, lit]},
      arm: [{arm: heads:S_PP, panel: F1A, variant: conf}, {arm: heads:S_PP, panel: F1A, variant: cal},
            {arm: MT@band, panel: F1A, variant: conf}, {arm: MT@band, panel: F1A, variant: cal}],
@@ -37,3 +37,6 @@ estimands:
            {arm: MT@star:S_PP, panel: F1A, variant: conf}, {arm: MT@star:S_PP, panel: F1A, variant: cal}],
      against: [{arm: heads:S_PP, panel: F1A, variant: lex}, {arm: heads:S_PP, panel: F1A, variant: lex},
                {arm: MT@star:S_PP, panel: F1A, variant: lex}, {arm: MT@star:S_PP, panel: F1A, variant: lex}]}
+  - &cue_hit {name: conflict_cue_resolved_hit, value: hit:cal, by: [arm],
+     arm: {arm: ["heads:S_PP", "MT@band"], panel: F1A, variant: conf},}
+  - {<<: *cue_hit, name: conflict_cue_literal_hit, value: hit:lit}

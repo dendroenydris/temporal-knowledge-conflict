@@ -1,14 +1,14 @@
-# Handover-crossing bound on decoded-year errors (RS:119): share of wrong-period rows whose residual-calibrated
+# Handover-crossing bound on decoded-year errors: share of wrong-period rows whose residual-calibrated
 # decoded year crosses the handover toward vs away from the answered holder, and correct-row decoder error SD.
 module: src.studies.time_read
 name: offset_crossing
 mode: offset_crossing
 stages: [run, estimate]
 inputs:
-  paired_offset_run: ${latest:${paths.output_dir}/study/paired_offset/${model.name}}
+  paired_offset_run: ${study_run:time_read/paired_offset,${model.name}}
   rows: null
   scores: null
-min_trend_rows: 20
+min_trend_rows: 21
 B: 10000
 seed: 20261114
 estimands:

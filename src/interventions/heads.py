@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import sys
 from collections import Counter, defaultdict
+from contextlib import ExitStack
 
 import numpy as np
 import torch
@@ -38,20 +39,21 @@ class HeadEdits:
         if getattr(model.hf_model.config, "_attn_implementation", "eager") != "eager":
             raise RuntimeError("head edits need eager attention")
         self.compiled, self.recording, self.calls = None, None, 0
-        self.z_applied, self.q0, self.handles = defaultdict(int), {}, []
+        self.z_applied, self.q0 = defaultdict(int), {}
 
     def __enter__(self):
-        self.orig = self.mod.eager_attention_forward
-        self.mod.eager_attention_forward = self._wrapper
-        for l, attn in attention_layers(self.model).items():
-            self.handles.append(attn.o_proj.register_forward_pre_hook(lambda m, a, l=l: self._z_pre(l, a)))
+        with ExitStack() as hooks:
+            self.orig = self.mod.eager_attention_forward
+            self.mod.eager_attention_forward = self._wrapper
+            hooks.callback(setattr, self.mod, "eager_attention_forward", self.orig)
+            for l, attn in attention_layers(self.model).items():
+                handle = attn.o_proj.register_forward_pre_hook(lambda m, a, l=l: self._z_pre(l, a))
+                hooks.callback(handle.remove)
+            self._hooks = hooks.pop_all()
         return self
 
     def __exit__(self, *exc):
-        self.mod.eager_attention_forward = self.orig
-        for h in self.handles:
-            h.remove()
-        self.handles.clear()
+        self._hooks.close()
 
     def layout(self, rows, repeat: int = 1, with_z: bool = True) -> dict:
         """Per-layer tensors for the rows (row b becomes rows b*repeat .. b*repeat+repeat-1 when repeat > 1)."""

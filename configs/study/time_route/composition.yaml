@@ -1,5 +1,6 @@
-# How the direct time route and the pre-route (between span and subject) combine on year-first questions (RC:72;
-# CL:54): per subject one history with years t1 < t3 answered correctly by holders h1, h3 and a midpoint held by h2;
+# How the direct time route and the pre-route (between span and subject) combine on year-first questions:
+# per subject one history with years t1 < t3 answered correctly by holders h1, h3 and a midpoint held by h2;
+# the incumbent rule includes open-ended tenures.
 # route cuts, trajectory clamps of the pre-route with norm twins, a native time grid; composition models fitted on
 # four of five subject folds, held-out loss per subject.
 # Run: python -m src.run study=time_route/composition model=<model>   (edge blocks: attention-only models)
@@ -7,9 +8,11 @@ defaults:
   - /study/time_route/route_cube@_here_
   - _self_
 name: composition
+tier: incumbent
+model_key: ${model.name}
 variant: composition
 max_new: 24
 n_grid: 8
 estimands:
-  # route_mixture (RC:72)
+  # route_mixture
   - {name: mix_minus_direct, value: {composition_gain: [M_mix, M_dir]}, arm: {question: base}, by: [model, form]}

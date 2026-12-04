@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
-from functools import partial
+from functools import lru_cache, partial
 from typing import TYPE_CHECKING
 
 import torch
@@ -15,7 +15,7 @@ from src.utils.hashing import seeded_int
 if TYPE_CHECKING:
     from src.study.arms import Arm
 
-MEASURED = ("dose", "in_frame")
+MEASURED = ("dose", "dose_by_layer", "in_frame", "random_add")
 MAX_ATTEMPTS, TOLERANCE, EXTREME_LOW, EXTREME_HIGH = 32, 0.01, 0.1, 10.0
 
 
@@ -26,6 +26,11 @@ def seeded_gaussian(shape, seed, *, dtype=torch.float32):
 
 def random_basis(width, rank, seed, layer):
     """Seeded random rank-r frame per (width, layer, rank, seed): QR of a Gaussian d x r with sign-fixed R diagonal."""
+    return _random_basis(width, rank, seed, layer).clone()
+
+
+@lru_cache(maxsize=32)
+def _random_basis(width, rank, seed, layer):
     key = int(seed) * 1_000_003 + int(layer) * 1_009 + int(rank)
     q, r = torch.linalg.qr(seeded_gaussian((width, rank), key, dtype=torch.float64), mode="reduced")
     sign = r.diagonal().sign()
@@ -129,7 +134,7 @@ def joint_match(target, history) -> dict:
 def joint(arm: Arm) -> bool:
     """A write on several layers: its measured controls share one lambda."""
     layers = arm.params.get("bases") or arm.params.get("vectors") or arm.params.get("sources") or {}
-    return len(layers) > 1
+    return len(layers) > 1 and arm.control_kind not in ("random_add", "dose_by_layer")
 
 
 def gaussian_in(B: torch.Tensor, n: int, seed: int) -> torch.Tensor:
@@ -145,14 +150,14 @@ def matched(arm: Arm, kind: str, seed: int, *, name: str | None = None) -> Arm:
     def proposal(l):
         if arm.op == "interchange":
             B, s = p["bases"][l], p["sources"][l]
-            if kind == "dose":
+            if kind in ("dose", "dose_by_layer"):
                 return lambda h: _proposal(h, s, rand(l, B))
             g = gaussian_in(B, s.shape[0], sd(l))
-            return lambda h: g * (coords(s.to(h.device) - h, B).norm(dim=-1, keepdim=True)
-                                  / g.norm(dim=-1, keepdim=True).clamp_min(1e-12)).cpu() if joint(arm) else g
+            return lambda h: g * (coords(s.to(h.device) - h, B).norm(dim=-1, keepdim=True).cpu()
+                                  / g.norm(dim=-1, keepdim=True).clamp_min(1e-12)) if joint(arm) else g
         v, B = p["vectors"][l], (p["bases"] or {}).get(l)
         part = p["part"]
-        if kind == "dose":
+        if kind in ("dose", "dose_by_layer"):
             Br = rand(l, B) if B is not None else random_basis(v.shape[-1], 1, seed, l)
             d = project(v, Br, "in" if part in ("in", "full") else "out")
         else:
@@ -161,6 +166,15 @@ def matched(arm: Arm, kind: str, seed: int, *, name: str | None = None) -> Arm:
         return lambda h: d
 
     def build(rec, measured=None):
+        if kind in ("random_add", "dose_by_layer"):
+            norms = {r["layer"]: r["total_l2"] for r in measured["records"]}
+            if kind == "dose_by_layer":
+                return patches({l: _dosed(proposal(l), n, rec, l) for l, n in norms.items()}, pos), ()
+            fns = {}
+            for l, B in p["bases"].items():
+                direction = gaussian_in(rand(l, B), len(pos), sd(l))
+                fns[l] = _dosed(lambda h, d=direction: d, norms[l], rec, l)
+            return patches(fns, pos), ()
         if kind in ("width", "norm"):
             if arm.op == "interchange":
                 fns = {l: recorded(partial(interchange, source=p["sources"][l], B=rand(l, B)), rec,
@@ -173,7 +187,7 @@ def matched(arm: Arm, kind: str, seed: int, *, name: str | None = None) -> Arm:
             fns = {l: _scaled(proposal(l), measured["lam"], rec, l) for l in layers}
         else:
             l, = layers
-            fns = {l: _dosed(proposal(l), measured["total"], rec, l)}
+            fns = {l: _dosed(proposal(l), total_l2(measured["records"]), rec, l)}
         return patches(fns, pos), ()
     background = arm.params.get("background", ())
     full = build

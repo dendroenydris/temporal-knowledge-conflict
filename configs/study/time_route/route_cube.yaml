@@ -1,5 +1,5 @@
-# Through which route the asked time reaches the answer of a year-first question (RC:69; CL:72; RS:26, RS:95). Per
-# subject one pair of years of one history answered correctly with different holders, read in both directions (the
+# Through which route does the asked time reach the answer of a year-first question? Each subject contributes one
+# pair of years of one history answered correctly with different holders, read in both directions (the
 # base year b and the source year d); each route cell runs the question that supplies the time tokens with the span
 # between time and subject and the subject span set to either year's states at every layer; norm twins write a
 # random direction of the same per-position norm. Wrong-period units read the cube as repair (base: the wrong-period
@@ -12,7 +12,7 @@ stages: [run, estimate]
 variant: cube
 inputs:
   materials: ["${paths.data_dir}/rebound/sample", "${paths.data_dir}/rebound/census_remainder"]
-  known: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
+  known: ${study_run:answers/planning_labels,${model.name}}/rows.jsonl
   labels: null         # optional labels in the recorded time_indexed_qa format
   support: "${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl"
   dictionary: "${paths.data_dir}/support/identity-dictionary.json"
@@ -32,7 +32,7 @@ batch: 64
 B: 10000
 seed: 20261114
 estimands:
-  # subject_position_time_route (RC:69): stratum main, cell S_only
+  # subject_position_time_route: stratum main, cell S_only
   - {name: cell_over_time, statistic: ratio, value: {margin: [source, base]}, arm: {op: route_cell, role: treatment},
      against: native, denominator: {arm: time}, by: [model, form, stratum, cell]}
   - {name: cell_over_time_hit, statistic: ratio, value: hit:source, arm: {op: route_cell, role: treatment},
@@ -44,3 +44,5 @@ estimands:
   - {name: partner_subject, statistic: difference, value: hit:partner, arm: pc_subject, against: native, by: [model, form]}
   - {name: subject_swap_year_last, statistic: difference, value: {margin: [source, base]}, arm: subject_swap,
      against: native, by: [model, form]}
+  - {name: twin_hit_effect, statistic: difference, value: hit:source, arm: {op: route_cell, control_kind: norm},
+     against: native, by: [model, form, stratum, cell]}

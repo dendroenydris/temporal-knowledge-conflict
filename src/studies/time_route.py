@@ -1,10 +1,11 @@
-"""T3 time_route: where the asked time is read and carried."""
+"""time_route: where the asked time is read and carried."""
 from __future__ import annotations
 
 import json
 import re
 from dataclasses import replace
 from itertools import combinations, product
+from os.path import commonprefix
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +18,7 @@ from src.core.known import Known, saved_answer
 from src.core.outcomes import candidate_scores, first_divergent_margin, margin, outcome
 from src.core.predicates import known_at, unique_holder, wrong_period
 from src.core.stats import estimate
+from src.data.history import read_support
 from src.interventions import capture, record_heads
 from src.interventions.heads import attention_layers, layer_matched_draws
 from src.methods.controls import gaussian_like, matched
@@ -30,7 +32,8 @@ from src.study.screen import Screen, Selection, best_window, requalified, screen
 from src.utils.formats import read_json
 from src.utils.hashing import seeded_int, seeded_key
 
-COLUMNS = {"cell": str, "code": str, "direction": int, "slot": int, "direct": str, "pre": str, "edit": str}
+COLUMNS = {"cell": str, "code": str, "direction": int, "slot": int, "direct": str, "pre": str, "edit": str,
+           "screened_heads": int}
 
 # route cells by the reading direction b of a unit: (time tokens, between span, subject) from b or from d
 CELLS = {"S_only": "bbd", "S_removed": "ddb", "direct_only": "dbb", "direct_removed": "bdd", "mid_only": "bdb",
@@ -76,8 +79,7 @@ W_GRID, G_GRID = np.linspace(0, 1, 101), np.linspace(-10, 10, 401)
 
 def _centred(v):
     v = np.asarray(v, float)
-    lp = v - (np.log(np.exp(v - v.max()).sum()) + v.max())
-    return lp - lp.mean()
+    return v - v.mean()
 
 
 def composition_cells(rows, scores, kind):
@@ -146,10 +148,19 @@ def held_out(model, units, targets):
     for k in range(FOLDS):
         train = {u: x for u, x in units.items() if fold[u] != k}
         test = {u: x for u, x in units.items() if fold[u] == k}
+        if not test:
+            continue
         p = None
         if model in ("M_mix", "M_cal", "M_int"):
             grid = W_GRID if model != "M_int" else G_GRID
-            p = min(grid, key=lambda q: np.mean(list(_loss(model, train, targets, q).values()) or [np.inf]))
+            losses = {}
+            for weight in grid:
+                errors = _loss(model, train, targets, weight)
+                if errors and np.isfinite(mean := np.mean(list(errors.values()))):
+                    losses[weight] = mean
+            if not losses:
+                continue
+            p = min(losses, key=losses.get)
         out.update(_loss(model, test, targets, p))
     return out
 
@@ -590,29 +601,53 @@ def displacement_study(ctx: Route, units):
 # ---- composition of the direct route and the pre-route ----
 
 def composition_plan(ctx: Route) -> list[dict]:
-    """Per subject one aligned triple (t1 < m < t3) with distinct holders and up to n_grid intermediate years."""
-    s = ctx.known("year_first").states(where=[unique_holder, known_at])
+    """Per subject one triple with native-correct endpoints and an eligible distinct midpoint holder."""
+    form = "year_first"
+    s = ctx.known(form).table
+    support = read_support(ctx.e.inputs.support)
+    model = ctx.e.model_key
     units = []
     for subj, g in s.groupby("subject", sort=True):
         cand = []
         for h, x in g.groupby("history"):
-            ys = dict(zip(x["time"], x["holder"]))
-            for t1, t3 in combinations(sorted(ys), 2):
-                ms = [m for m in ys if t1 < m < t3 and ys[m] not in (ys[t1], ys[t3])]
-                if ys[t1] != ys[t3] and ms:
-                    cand.append((h, t1, t3, min(ms, key=lambda m: (abs(2 * m - t1 - t3), m)), ys))
-        for h, t1, t3, m, ys in sorted(cand, key=lambda c: seeded_key(ctx.e.seed_key, subj, *c[:3])):
-            k1, k3 = key("year_first", h, t1), key("year_first", h, t3)
-            if not ctx.aligned(k1, k3):
+            if h not in support:
                 continue
-            grid = [y for y in range(t1 + 1, t3) if key("year_first", h, y) in ctx.q and ctx.aligned(k1, key("year_first", h, y))]
-            grid = sorted({m, *[grid[int(i)] for i in np.linspace(0, len(grid) - 1, min(len(grid), ctx.e.n_grid))]} & set(grid))
-            units.append({"pair": f"hc|{h}", "subject": subj, "history": h, "times": [t1, t3], "m": m, "grid": grid,
-                          "keys": [k1, k3, key("year_first", h, m)], "holders": [ys[t1], ys[t3], ys[m]], "stratum": "main"})
-            break
-        if ctx.e.limit and len(units) >= ctx.e.limit:
-            break
-    return plans.require(units, "composition unit")
+            ys = {}
+            for y in x["time"]:
+                app = support[h].applicability(y, ctx.e.tier)
+                if len(app["applicable_ids"]) == 1 and not app["uncertain_ids"]:
+                    ys[y] = app["applicable_ids"][0]
+            ok = [r.time for r in x.itertuples() if r.time in ys and r.answer == ys[r.time]]
+            spec = []
+            for t1, t3 in combinations(sorted(ok), 2):
+                m = (t1 + t3) // 2
+                if m not in ys or len({ys[t1], ys[t3], ys[m]}) < 3:
+                    continue
+                lo = hi = m
+                while ys.get(lo - 1) == ys[m]:
+                    lo -= 1
+                while ys.get(hi + 1) == ys[m]:
+                    hi += 1
+                spec.append((abs(2*m - lo - hi), seeded_key("hc", model, h, t1, t3), t1, t3, m))
+            if spec:
+                _, _, t1, t3, m = min(spec)
+                cand.append((seeded_key("hc", model, subj, h), h, t1, t3, m, ys))
+        if not cand:
+            continue
+        _, h, t1, t3, m, ys = min(cand)
+        k1, k3 = key(form, h, t1), key(form, h, t3)
+        if not ctx.aligned(k1, k3):
+            continue
+        holders = [ys[t1], ys[t3], ys[m]]
+        grid = sorted((y for y in ys if t1 < y < t3 and y != m and ys[y] in holders),
+                      key=lambda y: seeded_key("hc|grid", model, h, y))
+        grid = [y for y in sorted([m, *grid[:ctx.e.n_grid - 1]]) if ctx.aligned(k1, key(form, h, y))]
+        if m not in grid:
+            continue
+        units.append({"pair": f"hc|{h}", "subject": subj, "history": h, "times": [t1, t3], "m": m, "grid": grid,
+                      "keys": [k1, k3], "holders": holders, "stratum": "main"})
+    units.sort(key=lambda u: seeded_key("hc|order", model, u["subject"]))
+    return plans.require(units[:ctx.e.limit], "composition unit")
 
 
 def composition_study(ctx: Route, units):
@@ -645,9 +680,12 @@ def composition_study(ctx: Route, units):
     def confirm(sel):
         us = []
         for u in units:
-            got = candidates(sel["natives"], dict(zip(("h1", "h3", "h2"), u["keys"])))
+            got = candidates(sel["natives"], dict(zip(("h1", "h3"), u["keys"])))
             if got:
-                us.append(Unit(u["pair"], u["subject"], list(ctx.pos(u["keys"][0]).input_ids), got[1], got[0],
+                labels, conts = got
+                k1, h2 = u["keys"][0], u["holders"][2]
+                labels["h2"], conts[h2] = h2, ctx.qs.conts(k1, [h2])[0]
+                us.append(Unit(u["pair"], u["subject"], list(ctx.pos(k1).input_ids), conts, labels,
                                {"history": u["history"], "form": "year_first", "direct": "1", "pre": "1", "time": u["times"][0]},
                                {"question": u["keys"][0], "plan": u}))
         return Study(ctx.e.name, lambda: us, arms, ctx.reader(wanted(units)), COLUMNS, ctx.engine())
@@ -708,19 +746,26 @@ def site_screen(ctx: Route, units, forms=None) -> Screen:
         return Study("scan", lambda: us, lambda x: scan_arms(ctx, x),
                      ctx.reader(k for x in us for k in x.data["keys"]), COLUMNS, ctx.engine(0))
 
+    rules = list(ctx.e.site_rules)
+    params = {"rules": rules}
+    if "best_window" in rules:
+        params["width"] = int(np.floor(12 * ctx.n / 32 + 0.5))
+    if "layer_rule" in rules:
+        params["layer_rule"] = dict(ctx.e.layer_rule)
+
     def select(rows, scores, est):
         if rows.empty:
             return {}, False
         rows, scores = directions(rows, scores)
         chosen = {}
-        if "best_window" in ctx.e.site_rules:
-            band, _ = best_window(site_curves(rows, scores, "nonfinal"), int(np.floor(12 * ctx.n / 32 + 0.5)))
+        if "best_window" in rules:
+            band, _ = best_window(site_curves(rows, scores, "nonfinal"), params["width"])
             chosen["band"] = band
-        if "layer_rule" in ctx.e.site_rules:
+        if "layer_rule" in rules:
             cy, cn = (site_curves(rows, scores, s).mean(0).reindex(range(ctx.n)).to_numpy(float) for s in ("time", "nonfinal"))
-            chosen.update(layer_rule(cy, cn, dict(ctx.e.layer_rule)))
-        return chosen, not ctx.e.site_rules or bool(chosen.get("band"))
-    return Screen("sites", study, select, "+".join(ctx.e.site_rules), params={"rules": list(ctx.e.site_rules)})
+            chosen.update(layer_rule(cy, cn, params["layer_rule"]))
+        return chosen, not rules or bool(chosen.get("band"))
+    return Screen("sites", study, select, "+".join(rules), params=params)
 
 
 def template_scan(ctx: Route, units, out, run):
@@ -780,9 +825,10 @@ class Learned(Route):
 
     def __init__(self, cfg: DictConfig):
         from src.models import load_model
+        from src.study.learning import training_config
         self.e, self.lm = cfg.study, load_model(cfg.model)
         self.n, self.run = len(self.lm.layers), Path(self.e.inputs.learning)
-        self.L = OmegaConf.create(read_json(self.run / "manifest.json")["runs"][0]["config"]["study"])
+        self.L = training_config(self.run)
         self.q, self._states = {}, {}
 
     def pos(self, k):
@@ -842,9 +888,8 @@ class Learned(Route):
                 ids = list(self.q[keys[0]].input_ids)
                 cands = {h: self.lm.continuation_ids(ids, self.e.answer.format(holder=h, number=h.split()[-1])) for h in hs}
                 if self.e.variant == "site_criterion":
-                    a_, b_ = cands.values()
-                    length = next((i for i, (x, y) in enumerate(zip(a_, b_)) if x != y), min(len(a_), len(b_)))
-                    prefix = tuple(a_[:length])
+                    prefix = tuple(commonprefix(list(cands.values())))
+                    length = len(prefix)
                     cands, ids = {h: c[length:] for h, c in cands.items()}, ids + list(prefix)
                     for k in keys:
                         p = self.q[k]
@@ -968,7 +1013,8 @@ def head_screen(ctx: Route, units) -> Screen:
             return {"heads": S, "draws": [], "dev": sorted(set(rows["subject"]))}, False
         draws = layer_matched_draws(S, H, int(ctx.e.draws), ctx.e.seed_key, "heads")
         return {"heads": S, "draws": draws, "dev": sorted(set(rows["subject"]))}, True
-    return Screen("heads", study, select, "top_k", params={"k": int(ctx.e.top), "draws": int(ctx.e.draws)})
+    return Screen("heads", study, select, "top_k", params={"k": int(ctx.e.top), "draws": int(ctx.e.draws),
+                                                          "seed_key": ctx.e.seed_key})
 
 
 def head_confirm(ctx: Route, units):
@@ -981,8 +1027,18 @@ def head_confirm(ctx: Route, units):
         def arms(x):
             q, D, R = x.data["question"], recording(ctx, x.data["source"]), recording(ctx, x.data["question"])
             S = [tuple(v) for v in h["heads"]]
-            out = [heads("all_heads", head_edges(ctx, q, D, A)), heads("identity_E", head_edges(ctx, q, R, A)),
+            out = [heads("all_heads", head_edges(ctx, q, D, A), screened_heads=len(A)),
+                   heads("identity_E", head_edges(ctx, q, R, A)),
                    heads("heads", head_edges(ctx, q, D, S), heads="+".join(f"{l}.{v}" for l, v in S))]
+            pos = ctx.pos(q)
+            matched_keys = pos.year and len(pos.year) == len(pos.nonyear) and max(pos.nonyear) < min(pos.year)
+            if (knockout := ctx.e.get("key_removal")) and matched_keys:
+                for role, keys in knockout.items():
+                    name = f"remove_keys:{keys}"
+                    a = heads(name, {"year": list(pos.year), "ko": [(l, h, list(getattr(pos, keys))) for l, h in S]},
+                              span=keys, heads="+".join(f"{l}.{v}" for l, v in S))
+                    out.append(a if role == "treatment" else replace(a, role="control", control_kind="matched_keys",
+                                                                     control_of=f"remove_keys:{knockout.treatment}"))
             return out + [replace(control(heads("heads", head_edges(ctx, q, D, [tuple(v) for v in draw])), "random_set", j),
                                   name=f"heads~random_set{j}") for j, draw in enumerate(h["draws"])]
         us = head_units(ctx, units, sel, False)
@@ -1023,7 +1079,7 @@ def estimate_stage(cfg: DictConfig, out: Path) -> None:
     path = Path(e.inputs.get("rows") or out / e.get("estimate_from", "confirm") / "rows.jsonl")
     if not e.estimands or not path.exists():
         return
-    rows, scores = directions(table.read(path, "rows"), table.read(path.with_name("scores.jsonl"), "scores"))
+    rows, scores = directions(table.read(path, "rows", COLUMNS), table.read(path.with_name("scores.jsonl"), "scores"))
     est = estimate_tables(rows, scores, OmegaConf.to_container(e.estimands, resolve=True), out, B=int(e.B),
                           seed=int(e.seed), run=run_info(cfg))
     if e.get("routing"):

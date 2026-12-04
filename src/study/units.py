@@ -20,10 +20,15 @@ def instruction_text(text, instruction):
     return text[:text.rindex("?") + 1] + instruction
 
 
+def read_positions(p, rule="after_time"):
+    start = max(list(p.year) + (list(p.subject) if rule == "after_subject" or not p.year else [])) + 1
+    return list(range(start, p.final + 1))
+
+
 class Questions:
     """Annual questions keyed by state id by default, with prompt spans and answer readout."""
 
-    def __init__(self, model, materials, *, template="P1", instruction=None, read="after_time", year="digits",
+    def __init__(self, model, materials, *, template="P1", instruction=None, read="after_time", year="digits", cue=None,
                  answer_format="default", name_caches=(), histories=None, read_span="body_plus_final", collision=True,
                  dictionary=None, key=lambda r: r["state_id"]):
         from src.data.prompts import AnswerFormat
@@ -37,7 +42,7 @@ class Questions:
         self.canon = {c["candidate_id"]: c["canonical"] for v in self.inv.values() for c in v["historical"]}
         self.answer = AnswerFormat(answer_format)
         self.stop_text = self.answer.stop_text(model.tokenizer)
-        self._pos = {}
+        self.cue, self._pos = cue, {}
 
     @cached_property
     def resolver(self):
@@ -50,21 +55,24 @@ class Questions:
             row = self.rows[sid]
             text = instruction_text(row["text"], self.instruction) if self.instruction else row["text"]
             lit = schedule_literals({**row, "text": text})
+            template = row["template_id"]
+            if self.cue is not None:
+                from src.data.prompts import form_text
+                text, lit = form_text({**row, "text": text}, self.cue)
+                template = "P1" if lit.get("Y") else "Pn"
             if self.year == "words":
                 from src.data.prompts import year_words
                 y, w = str(row["year"]), year_words(row["year"])
                 i = text.rfind(y)
                 text, lit = text[:i] + w + text[i + len(y):], {**lit, "Y": w}
-            self._pos[sid] = prompt_positions(self.model, row["template_id"], self.answer.question(text), lit, self.read_span)
+            self._pos[sid] = prompt_positions(self.model, template, self.answer.question(text), lit, self.read_span)
         return self._pos[sid]
 
     def ids(self, sid) -> list[int]:
         return list(self.pos(sid).input_ids)
 
     def R(self, sid) -> list[int]:
-        p = self.pos(sid)
-        start = max(list(p.year) + (list(p.subject) if self.read_rule == "after_subject" else [])) + 1
-        return list(range(start, p.final + 1))
+        return read_positions(self.pos(sid), self.read_rule)
 
     def tail(self, sid) -> list[int]:
         """The chat tail: positions after the last question-body token through the final token."""
@@ -100,6 +108,15 @@ class Questions:
         return out
 
 
+def native_answers(q, ids, *, max_new, batch):
+    """Generate and resolve one native answer per distinct state."""
+    ids = list(dict.fromkeys(ids))
+    if not ids:
+        return {}
+    answers = q.model.generate([q.ids(s) for s in ids], max_new, batch_size=batch)
+    return {s: q.read(s, a.token_ids, a.stopped) for s, a in zip(ids, answers)}
+
+
 def known(materials, labels, *, template="P1", subjects=None) -> Known:
     """Join the annual schedule of one form to the model's planning labels."""
     rows = [r for r in plans.schedule(materials, template) if r["property_pid"] in plans.PERSON_PROPERTIES
@@ -121,8 +138,13 @@ def k_folds(units, key, k, tag="fold") -> dict:
     return {u: i % k for i, u in enumerate(order)}
 
 
-def subject_folds(subjects, key, k=2) -> dict:
-    return k_folds(subjects, key, k)
+def subject_folds(subjects, key, k=2, partition=None) -> dict:
+    """Assign subjects to folds, respecting a shared experimental partition where supplied."""
+    folds = k_folds(subjects, key, k)
+    if partition:
+        fixed = {s: i for i, group in enumerate(read_json(partition)) for s in group}
+        folds.update({s: fixed[s] for s in folds.keys() & fixed.keys()})
+    return folds
 
 
 def inner_folds(fold: dict, key, k=5) -> dict:
@@ -134,8 +156,12 @@ def inner_folds(fold: dict, key, k=5) -> dict:
 
 
 def frames_config(run) -> dict:
-    """The study config of the last invocation of a time_frame run (its label pass, materials, folds and sites)."""
-    return read_json(Path(run) / "manifest.json")["runs"][-1]["config"]["study"]
+    """The label pass, materials, folds and sites of the fitted frames."""
+    manifest = Path(run) / "manifest.json"
+    for entry in reversed(read_json(manifest)["runs"]):
+        if "fit" in entry.get("stages", ["fit"]):
+            return entry["config"]["study"]
+    raise ValueError(f"No frame fit recorded in {manifest}")
 
 
 class FramesRun:
@@ -150,7 +176,7 @@ class FramesRun:
         self.form = cfg.get("form", "year_last")
         self.sites = {k: v if isinstance(v, list) else [v] for k, v in cfg["sites"].items()}
         self.known = known(self.materials, self.labels)
-        self.fold = subject_folds(self.known.table["subject"], self.key)
+        self.fold = subject_folds(self.known.table["subject"], self.key, partition=cfg["pairs"].get("partition"))
         self.inner = inner_folds(self.fold, self.key)
 
     @cached_property
@@ -219,4 +245,4 @@ class States:
 
 
 def read_rows(path) -> list[dict]:
-    return read_jsonl(path) if Path(path).exists() else []
+    return read_jsonl(path, missing_ok=True)

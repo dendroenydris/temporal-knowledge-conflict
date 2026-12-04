@@ -137,17 +137,18 @@ def run(model, rows: Sequence[Row], *, pad_id: int | None = None, prompt: Sequen
     return out
 
 
+@contextlib.contextmanager
 def _contexts(model, rows, part, T, heads, *, prefill: bool, offset: int = 0):
     """Hook contexts for the batch rows `part` (indices into rows) of one forward."""
-    stack = contextlib.ExitStack()
-    if any(rows[i].edges for i in part):
-        stack.enter_context(Blocking(model, [rows[i].edges for i in part], T))
-    if heads is not None:
-        heads.compiled = heads.layout([rows[i].heads for i in part], with_z=prefill)
-    patching = None
-    if prefill and any(rows[i].patches for i in part):
-        patching = stack.enter_context(Patching(model, [rows[i].patches for i in part], offset))
-    return stack, patching
+    with contextlib.ExitStack() as stack:
+        if any(rows[i].edges for i in part):
+            stack.enter_context(Blocking(model, [rows[i].edges for i in part], T))
+        if heads is not None:
+            heads.compiled = heads.layout([rows[i].heads for i in part], with_z=prefill)
+        patching = None
+        if prefill and any(rows[i].patches for i in part):
+            patching = stack.enter_context(Patching(model, [rows[i].patches for i in part], offset))
+        yield patching
 
 
 def _run_batch(model, forward, rows, part, prompts, conts, caps, pre, heads_of, prefix, T, pad_id, stop_ids,
@@ -172,8 +173,7 @@ def _run_batch(model, forward, rows, part, prompts, conts, caps, pre, heads_of, 
                         layer.values[b, :, Pk] = origin.values[h, :, Pk]
     if heads is not None:
         heads.z_applied.clear()
-    stack, patching = _contexts(model, rows, part, T, heads, prefill=True, offset=prefix)
-    with torch.no_grad(), stack:
+    with torch.no_grad(), _contexts(model, rows, part, T, heads, prefill=True, offset=prefix) as patching:
         o = forward(torch.tensor([prompts[i][prefix:] for i in part], device=dev), cache, n, T - prefix, T, True)
     if patching is not None:
         patching.check_once()
@@ -195,8 +195,7 @@ def _run_batch(model, forward, rows, part, prompts, conts, caps, pre, heads_of, 
         feed = torch.tensor([[c[j] if j < len(c) else pad_id for j in range(Lc - 1)] for c in cs], device=dev)
         c2 = copy.deepcopy(cache)
         c2.reorder_cache(torch.tensor([b for b, _ in chunk], dtype=torch.long, device=dev))
-        stack, _ = _contexts(model, rows, [part[b] for b, _ in chunk], T, heads, prefill=False)
-        with torch.no_grad(), stack:
+        with torch.no_grad(), _contexts(model, rows, [part[b] for b, _ in chunk], T, heads, prefill=False):
             logits = forward(feed, c2, len(chunk), Lc - 1, T + Lc - 1, False).logits
         lp = torch.where(live, torch.log_softmax(logits.float(), -1).gather(-1, tok[..., None])[..., 0], 0.0)
         acc = first[torch.tensor([b for b, _ in chunk], device=dev), torch.tensor([c[0] for c in cs], device=dev)]
@@ -215,8 +214,7 @@ def _run_batch(model, forward, rows, part, prompts, conts, caps, pre, heads_of, 
     halt = [cp[b] <= 0 for b in live]
     cap = max((cp[b] for b in live), default=0)
     nxt = last[live].argmax(-1) if live else None
-    stack, _ = _contexts(model, rows, [part[b] for b in live], T, heads, prefill=False)
-    with torch.no_grad(), stack:
+    with torch.no_grad(), _contexts(model, rows, [part[b] for b in live], T, heads, prefill=False):
         for step in range(cap):
             for k, t in enumerate(nxt.tolist()):
                 b = live[k]

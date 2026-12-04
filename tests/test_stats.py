@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from src.core.stats import bootstrap_ci, within_subject_slope
+from src.reanalysis.comparisons import holm
 
 
 def test_bootstrap_ci_mean_and_bounds():
@@ -34,3 +35,21 @@ def test_within_subject_slope_skips_numerically_singular_draws():
     draws = np.random.default_rng(1).integers(0, 2, size=(200, 2))
     assert fit["n_bootstrap_used"] == int(np.sum(draws[:, 0] != draws[:, 1]))
     assert fit["estimate"] == pytest.approx(4.) and fit["ci"] == pytest.approx([4., 4.])
+
+
+def test_holm_requires_all_model_comparisons():
+    rows = [dict(estimand="lift", family="RQ2", by={"model": model}, p_boot=p)
+            for model, p in [("a", .01), ("b", None)]]
+    with pytest.raises(ValueError, match="1 distinct model comparisons with finite p values"):
+        holm(rows, {"RQ2": 2})
+    holm(rows, {"RQ2": 2}, allow_incomplete=True)
+    assert all("p_holm" not in row for row in rows)
+
+
+def test_fitted_route_needs_training_data_but_fixed_route_does_not():
+    from src.studies.time_route import CONFLICT, held_out
+
+    cells = {(i, j): np.array([int(i), int(j)]) for i in ("1", "3") for j in ("1", "3")}
+    units = {"u": ({}, {}, cells, {}, "s")}
+    assert held_out("M_mix", units, CONFLICT) == {}
+    assert held_out("M_dir", units, CONFLICT) == {"u": 2.0}

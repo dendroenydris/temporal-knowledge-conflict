@@ -1,0 +1,3 @@
+inputs:
+  template_run: null
+  year_scan_run: ${oc.select:paths.year_scan_example,${study_run:time_write/scan,${model.name}}}

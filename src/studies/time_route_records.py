@@ -1,4 +1,4 @@
-"""T3 time_route in fictional leader-history contexts: stem_dependence, record_views and site_candidates."""
+"""time_route in fictional leader-history contexts: stem_dependence, record_views and site_candidates."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -398,7 +398,8 @@ def candidate_sites(cfg: DictConfig, out: Path) -> None:
     st = Study(e.name, units, arms, answer, engine={"max_new": e.max_new, "batch": e.batch})
     est = ({"name": "source_hit", "value": "hit:source", "arm": {"source": ["name_site", "time_site"]},
             "by": ["model", "form", "source", "layer"]},)
-    selections = screen_confirm(ctx.lm, [Screen("sites", lambda _: st, select, "candidate_sites", est)],
+    selections = screen_confirm(ctx.lm, [Screen("sites", lambda _: st, select, "candidate_sites", est,
+                                                {"name_layers": name_layers, "time_layers": time_layers})],
                                 lambda _: None, out, info, B=e.B, seed=e.seed)
     if selections["sites"].passed:
         (out / "site.json").write_text(dumps({**selections["sites"].chosen, "frames": templates}))

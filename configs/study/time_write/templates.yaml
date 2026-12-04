@@ -1,4 +1,4 @@
-# CL:75: cross-template write, year-map agreement, and Z transplant.
+# Cross-template write, year-map agreement, and Z transplant.
 module: src.studies.template_scan
 name: templates
 stages: [run, estimate]
@@ -7,9 +7,9 @@ seed: 20261023
 
 inputs:
   rows: null
-  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}
-  year_last_scan_rows: ${latest:${paths.output_dir}/study/scan/${model.name}}/rows.jsonl
-  known: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
+  frames_run: ${study_run:time_frame/interchange,${model.name}}
+  year_last_scan_rows: ${study_run:time_write/scan,${model.name}}/rows.jsonl
+  known: ${study_run:answers/planning_labels,${model.name}}/rows.jsonl
   support: "${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl"   # inventory scoring; null: none
 
 limit: null   # first n subjects per host kind

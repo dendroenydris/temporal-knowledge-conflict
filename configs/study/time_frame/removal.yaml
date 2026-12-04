@@ -5,44 +5,75 @@ module: src.studies.time_frame
 name: removal
 stages: [fit, run, estimate]
 inputs:
-  materials: ["${paths.data_dir}/rebound/sample", "${paths.data_dir}/rebound/census_remainder"]
-  labels: ${latest:${paths.output_dir}/study/planning_labels/${model.name}}/rows.jsonl
-  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}   # frames, sites and pairs
-  heads: ${latest:${paths.output_dir}/study/heads/${model.name}}/heads/selection.json   # time_route heads selection
+  materials: ["${paths.data_dir}/rebound/sample", "${paths.data_dir}/rebound/census_remainder"]   # incumbent targets
+  labels: ${study_run:answers/planning_labels,${model.name}}/rows.jsonl
+  frames_run: ${study_run:time_frame/interchange,${model.name}}   # frames, sites and pairs
+  heads: ${study_run:time_route/heads,${model.name}}/heads/selection.json   # time_route heads selection
+  events: ${paths.root}/configs/prompts/time_frame_events.yaml
   rows: null
 name_caches: ["${paths.data_dir}/metadata/names/holder.json",
               "${paths.data_dir}/metadata/names/lenient.json"]
 form: year_last
 forms:
   year_last: {template: P1}
+requalify_pairs: true
 pairs:
   key: rq1-subspace-20261024
   quota: {MT-change: 4, MT-noop: 3, S_TJ0: 2, S_T0J: 2, S_TJ4: 2, agree-change: 1}
 sites: null            # from the frames run
 heads: {name: S_PP, draws: 8}
-fit: {method: boundless, updates: 768, batch: 32, orthogonal_map: cayley, seed: 103, futility: false, check_seed: 104,
-      dev_subjects: 16, dev_limit: 150}
+fit: {seed: 103, futility: false}   # use the unrestricted fit’s pair pool and training schedule
 frames:                # the unrestricted frame (frames run) and frames inside head write spaces (fitted here)
   - {label: MT, site: star}
   - {label: MT, site: star, restrict: [S_PP, random_set/0, random_set/1]}
 eval: {stratum: MT-change, per_recipient: 1}
 controls: {}
 full_state: null
-removal: {sites: [star, band], per_subject: 2, mean_rows: null}
+removal:
+  mean_rows: null
+  controls: {width: [104, 105, 106], dose: [104]}
+  panels:
+    projections:
+      forms: {F4: {kind: F4, events: true}, words: {kind: words}}
+      per_form: 1
+      max_new: 128
+      incomplete: exclude
+      dated_twins: true
+      exclude_dev: true
+      probe: true
+      sites: [star, band]
+      heads: [S_PP]
+requalify: true
+probe_subjects: 48
+probe_max_new: 64
 max_new: 24
 batch: 64
 limit: null
 B: 10000
 seed: 20261114
 estimands:
-  # CL:33: time answers removed, frame minus same-width random (star .159, band .362; M .031, Q .138), minus dose
+  # The effects on the native-qualified prompts net of the same-width and same-dose controls.
   - {name: frame_removal_minus_width, value: miss:M0, statistic: difference, arm: {arm: [ablate:MT@star, ablate:MT@band]},
-     against: "control:width", by: [arm], where: native_correct}
+     against: "control:width", by: [panel, form, arm], where: native_correct}
   - {name: frame_removal_minus_dose, value: miss:M0, statistic: difference, arm: {arm: [ablate:MT@star, ablate:MT@band]},
-     against: "control:dose", by: [arm], where: native_correct}
-  # RS:94: the 8 year heads removed, minus layer-matched random head sets (L .49)
-  - {name: head_removal_minus_random, value: miss:M0, statistic: difference, arm: {arm: [heads:S_PP, heads:S_EAP]},
-     against: "control:random_set", by: [arm]}
-  # RS:90, CL:33: the frame inside the year heads' write space against the unrestricted frame and random head spans
+     against: "control:dose", by: [panel, form, arm], where: native_correct}
+  # Drop above the layer-matched random head sets.
+  - {name: head_removal_minus_random, value: miss:M0, statistic: difference,
+     arm: {arm: [heads:S_PP, heads:S_EAP, heads:Park_heads]},
+     against: "control:random_set", by: [panel, form, arm], where: native_correct}
+  # the frame inside the year heads' write space against the unrestricted frame and random head spans
   - {name: head_span_minus_unrestricted, value: hit:MT, statistic: difference, arm: "MT@star:S_PP", against: "MT@star"}
   - {name: head_span_minus_random_span, value: hit:MT, statistic: difference, arm: "MT@star:S_PP", against: "control:random_set"}
+  - {name: head_span_interchange_hit, value: hit:MT, by: [arm],
+     arm: {arm: ["MT@star", "MT@star:S_PP", "MT@star:S_PP~random_set/0", "MT@star:S_PP~random_set/1"]}}
+  - &restricted_width {name: restricted_width_by_fold, value: column:frame_width, unit: frame, by: [frame],
+     arm: "MT@star:S_PP"}
+  - {<<: *restricted_width, name: restricted_width_min, by: [], statistic: quantile, params: {q: 0}}
+  - {<<: *restricted_width, name: restricted_width_max, by: [], statistic: quantile, params: {q: 1}}
+  - {name: frame_removal_loss, value: miss:M0, arm: {arm: [ablate:MT@star, ablate:MT@band]},
+     where: native_correct, by: [panel, form, site]}
+  - {name: frame_width_loss, value: miss:M0, arm: {control_kind: width}, where: native_correct, by: [panel, form, site]}
+  - {name: head_removal_loss, value: miss:M0, arm: {arm: [heads:S_PP, heads:S_EAP, heads:Park_heads]},
+     where: native_correct, by: [panel, form, arm]}
+  - {name: head_random_loss, value: miss:M0, arm: {control_kind: random_set, source: mean},
+     where: native_correct, by: [panel, form, control_of]}

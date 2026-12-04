@@ -1,10 +1,10 @@
-# Appendix B.6, “The write on induced time errors”: recovery after a requested-time write vs a matched dose.
+# Recovery from induced time errors after a requested-time write or a dose-matched control.
 module: src.studies.time_write_calibration
 name: misresolution_calibration
 stages: [roster, run, estimate]
 inputs:
-  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}
-  decoder: ${latest:${paths.output_dir}/study/frame_year/${model.name}}/decoder.json
+  frames_run: ${study_run:time_frame/interchange,${model.name}}
+  decoder: ${study_run:time_read/frame_year,${model.name}}/decoder.json
   support: ${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl
   rows: null
   scores: null
@@ -30,3 +30,7 @@ estimands:
   - {<<: *control, by: [model, form, stratum]}
   - {<<: *alone, by: [model, form, stratum]}
   - {<<: *shift, by: [model, form, stratum]}
+  - &removed {name: margin_removed, statistic: difference, value: {margin: [gold, alternate]},
+     arm: sham, against: induced, where: successful_induction, by: [model, form],}
+  - {<<: *removed, name: margin_restored, arm: repair, against: repair~dose}
+  - {<<: *removed, name: margin_share_restored, statistic: ratio, arm: [repair, sham], against: [repair~dose, induced],}

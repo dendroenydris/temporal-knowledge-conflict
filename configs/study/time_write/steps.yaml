@@ -1,13 +1,13 @@
 # Step writes on wrong-period rows known at another time: donor writes through the M_T frame one and two years from
 # the asked time toward and away from the answered holder's time T_w (inside the gold tenure), at T_w itself, at the
 # asked time and at the mid of the gold tenure, each with an in-frame random direction and the random-frame dose at
-# its actual write (CL:66); the beyond-away write into the tenure of the next other holder h3 on the side away from
-# T_w (CL:67); the out-of-frame part of the mid-tenure prototype difference (mid_complement).
+# its actual write; the beyond-away write into the tenure of the next other holder h3 on the side away from T_w;
+# the out-of-frame part of the mid-tenure prototype difference (mid_complement).
 module: src.studies.time_write
 name: steps
 stages: [run, estimate]
 inputs:
-  frames_run: ${latest:${paths.output_dir}/study/interchange/${model.name}}   # a time_frame interchange run
+  frames_run: ${study_run:time_frame/interchange,${model.name}}   # a time_frame interchange run
   rows: null
 form: year_last
 hosts: [wrong_period_known]
@@ -37,3 +37,15 @@ estimands:
   - {name: beyond_h3_minus_in_frame, value: hit:h3, statistic: difference, by: [arm], arm: {arm: [beyond@star, beyond@band]}, against: control:in_frame}
   - {name: beyond_gold_minus_in_frame, value: hit:gold, statistic: difference, by: [arm], arm: {arm: [beyond@star, beyond@band]}, against: control:in_frame}
   - {name: beyond_other_minus_in_frame, value: {other: [gold, wp]}, statistic: difference, arm: beyond@star, against: control:in_frame}
+  - &band_step {name: step_band_hit_gold, value: hit:gold, by: [arm],
+     arm: {arm: [wrong_period_time@band, same_time@band, away1@band, away2@band, mid@band, native]}}
+  - {<<: *band_step, name: step_band_in_frame_hit_gold, by: [control_of],
+     arm: {control_of: [wrong_period_time@band, same_time@band, away1@band, away2@band], control_kind: in_frame}}
+  - {<<: *band_step, name: step_band_width_hit_gold, by: [control_of],
+     arm: {control_of: [wrong_period_time@band, away1@band, away2@band], control_kind: dose}}
+  - {<<: *band_step, name: step_band_minus_in_frame, statistic: difference, against: "control:in_frame",
+     arm: {arm: [wrong_period_time@band, same_time@band, away1@band, away2@band, mid@band]}}
+  - {<<: *band_step, name: midpoint_in_frame_tick, statistic: mean_minus_paired_difference, by: [],
+     arm: mid@band, against: "control:in_frame"}
+  - {<<: *band_step, name: midpoint_width_tick, statistic: mean_minus_paired_difference, by: [],
+     arm: mid@band, against: "control:dose"}

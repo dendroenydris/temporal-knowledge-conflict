@@ -5,7 +5,7 @@ defaults:
 name: site_criterion
 variant: site_criterion
 inputs:
-  learning: ${latest:${paths.output_dir}/study/order_to_criterion/${model.name}}
+  learning: ${study_run:learning/order_to_criterion,${model.name}}
 templates:
   - "In the fictional records, who was the registrar of {subject} in {year}? Reply with the person's identifier only."
   - "In the fictional records, in {year}, who served as {subject}'s registrar? Reply with the person's identifier only."

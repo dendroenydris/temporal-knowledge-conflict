@@ -1,1 +1,2 @@
 sites: {in: 18, star: 26, late: 28, band: [12, 14, 16, 18, 21, 23, 25]}
+pairs: {draw_key: "rq1-subspace-20261024|qwen35-4b"}

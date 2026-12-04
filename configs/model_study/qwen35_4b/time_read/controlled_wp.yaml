@@ -1,0 +1,4 @@
+inputs:
+  learning_run: ${study_run:learning/order_to_criterion,${model.name}}
+read: {site: Y, layer: 22, decoder: D_arm}
+write_layer: 22

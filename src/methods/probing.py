@@ -23,7 +23,7 @@ MIN_CV = 12
 class AffineDecoder:
     """Affine map y_hat = X @ coef + intercept (compatible with vector form [coef, intercept])."""
     coef: np.ndarray
-    intercept: float
+    intercept: float | np.ndarray
     method: str = "ridge"
     hyper: dict = field(default_factory=dict)
 
@@ -54,9 +54,10 @@ def fit_affine(X: np.ndarray, y: np.ndarray, method: str = "ridge", *, alpha: fl
                 return fit_affine(X, y, "pca", alpha=0.0, k=k)
             # minimum-norm least squares on [X, 1] (the intercept is in the norm when rows < features)
             w = np.linalg.lstsq(np.c_[X, np.ones(n)], y, rcond=None)[0]
-            return AffineDecoder(w[:-1], float(w[-1]), method, {"alpha": 0.0})
+            return AffineDecoder(w[:-1], w[-1], method, {"alpha": 0.0})
         reg = Ridge(alpha=float(alpha), fit_intercept=True, solver="auto").fit(X, y)
-        return AffineDecoder(reg.coef_.astype(float), float(reg.intercept_), "ridge", {"alpha": float(alpha)})
+        coef = reg.coef_.reshape(y.shape[1], d).T if y.ndim == 2 else reg.coef_
+        return AffineDecoder(coef.astype(float), reg.intercept_, "ridge", {"alpha": float(alpha)})
     if method == "pca":
         ke = max(1, min(int(k or 1), n - 1, d))
         pca = PCA(n_components=ke, svd_solver="full").fit(X)
@@ -141,8 +142,8 @@ def calibrated_offset(y_true: float, y_hat: float, cal: tuple[float, float] | No
 
 
 class RoutedDecoder:
-    """Fold-routed affine decoders (the reported RS:119 protocol): each subject in fold 0/1 is decoded by the other
-    fold's model; unseen subjects (fold 2) take the mean of both folds. Checks for subject leakage on decode."""
+    """Fold-routed affine decoders: each subject in fold 0 or 1 is decoded by the other fold's model.
+    Unseen subjects (fold 2) take the mean of both folds. Decoding checks for subject leakage."""
 
     def __init__(self, models: dict[str, dict[int, AffineDecoder]], folds: dict[str, int],
                  calibrations: dict[str, tuple[float, float]] | None = None,
