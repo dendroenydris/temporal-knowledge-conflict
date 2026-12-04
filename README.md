@@ -32,7 +32,9 @@ replication).
    `configs/model/*.yaml`.
 
 3. Run `bash scripts/build_data.sh`: it downloads the thesis data from Hugging Face and builds the study inputs
-   offline. See [DATA.md](DATA.md).
+   offline. See [DATA.md](DATA.md). `bash scripts/download_outputs.sh` downloads the
+   [saved thesis outputs](https://huggingface.co/datasets/wepolyu/temporal-knowledge-conflict-outputs) (`ADAPTERS=1`
+   adds the LoRA adapters); `python outputs/replay_outputs.py outputs <scratch-dir>` reruns the analyses on them.
 
 4. Each study type has one script in `scripts/`, which runs its variants for the thesis models, including the upstream
    studies it reads. `MODELS` overrides the model list and `VARIANTS` selects variants, e.g.
