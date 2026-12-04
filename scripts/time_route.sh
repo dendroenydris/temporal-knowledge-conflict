@@ -7,7 +7,7 @@ ensure_data
 thesis_models() {
   case "$1" in
     composition | record_views | site_allocation_patch) echo llama3_8b ministral3_8b ;;
-    heads | site_profile | site_templates | site_template_route | site_learned | site_order_patch | content_formation | content_routing | record_witness | episode_witness) echo llama3_8b ;;
+    heads | site_templates | site_template_route | site_learned | site_order_patch | content_formation | content_routing | record_witness | episode_witness) echo llama3_8b ;;
     heads_screen) echo ministral3_8b qwen35_9b ;;
     site_criterion) echo qwen35_4b ;;
     *) echo llama3_8b ministral3_8b qwen35_9b ;;
