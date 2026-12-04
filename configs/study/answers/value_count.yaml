@@ -10,17 +10,17 @@ inputs:
   rows: "${study_run:answers/planning_labels,${model.name}}/rows.jsonl"
 forms_config: configs/prompts/questions.yaml
 applicability: primary
-B: 2000
+B: 10000
 seed: 20261014
 estimands:
   - {name: wrong_period_K2, statistic: ratio, value: {equals: [valid_category, wrong_period]}, by: [model, form],
-     where: valid_first, params: {normalize: true, domain: {K_world: "2"}}}
+     where: valid_first, params: {include_all_units: true, domain: {K_world: "2"}}}
   - {name: wrong_period_K3_4, statistic: ratio, value: {equals: [valid_category, wrong_period]}, by: [model, form],
-     where: valid_first, params: {normalize: true, domain: {K_world: "3-4"}}}
+     where: valid_first, params: {include_all_units: true, domain: {K_world: "3-4"}}}
   - {name: wrong_period_K5plus, statistic: ratio, value: {equals: [valid_category, wrong_period]}, by: [model, form],
-     where: valid_first, params: {normalize: true, domain: {K_world: ">=5"}}}
+     where: valid_first, params: {include_all_units: true, domain: {K_world: ">=5"}}}
   - {name: value_count_error_share, statistic: ratio, value: {equals: [valid_category, wrong_period]}, by: [model, form],
-     where: valid_first, params: {normalize: true, domain: {K_world: "3-4"}, reference_domain: {K_world: "2"}}}
+     where: valid_first, params: {include_all_units: true, domain: {K_world: "3-4"}, reference_domain: {K_world: "2"}}}
   - {name: wrong_period_recall0, statistic: ratio, value: {equals: [valid_category, wrong_period]}, by: [model, form],
      where: valid_first, params: {normalize: true, domain: {K_recall: "0"}}}
   - {name: wrong_period_recall1, statistic: ratio, value: {equals: [valid_category, wrong_period]}, by: [model, form],
@@ -33,11 +33,11 @@ estimands:
   - {name: history_popularity, statistic: ratio, value: "column:popularity", by: [model, form, K_world],
      where: valid_history_with_views, params: {macro: true}}
   - {name: guess_K2, statistic: ratio, value: "column:guess_wrong_period", by: [model, form],
-     where: valid_first, params: {normalize: true, domain: {K_world: "2"}}}
+     where: valid_first, params: {include_all_units: true, domain: {K_world: "2"}}}
   - {name: guess_K3_4, statistic: ratio, value: "column:guess_wrong_period", by: [model, form],
-     where: valid_first, params: {normalize: true, domain: {K_world: "3-4"}}}
+     where: valid_first, params: {include_all_units: true, domain: {K_world: "3-4"}}}
   - {name: guess_K5plus, statistic: ratio, value: "column:guess_wrong_period", by: [model, form],
-     where: valid_first, params: {normalize: true, domain: {K_world: ">=5"}}}
+     where: valid_first, params: {include_all_units: true, domain: {K_world: ">=5"}}}
   - {name: primary_valid_years, statistic: count, value: {equals: [role, native]}, where: valid_first,
      unit: unit, by: [model, form]}
   - {name: primary_years_by_cardinality, statistic: count, value: {equals: [role, native]}, where: census_first,

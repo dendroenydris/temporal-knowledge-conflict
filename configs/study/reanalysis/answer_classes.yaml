@@ -10,7 +10,8 @@ inputs:
   label_sample: null
   # State rows supply audit strata. period_labels supplies verdicts.
   audit: null
-  time_errors: null
+  timelines: ${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl
+  time_errors: null  # An optional prebuilt table instead of deriving it from answers and timelines.
 B: 2000
 seed: 20261112
 repeats: 5

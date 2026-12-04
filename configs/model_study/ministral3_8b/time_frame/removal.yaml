@@ -1,0 +1,2 @@
+inputs:
+  heads: ${study_run:time_route/heads_screen,${model.name}}/heads/selection.json

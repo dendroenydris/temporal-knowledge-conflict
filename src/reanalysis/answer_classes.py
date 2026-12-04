@@ -1,14 +1,17 @@
-"""Answer class shares, held-out prediction, and saved label audits."""
+"""Answer class shares, held-out prediction, temporal errors, and label audits."""
 import re
 
 import numpy as np
 import pandas as pd
 
 from src.core.answer.parse import toks
+from src.core import table
+from src.data.history import read_support
 from src.reanalysis.answer_inputs import AnswerInputs
 from src.reanalysis.value_support import FAR, W, scored_holders, tenure_distance
 from src.reanalysis.models import auc_interval, binary_cv, grouped_scores, interval, subject_mean
 from src.reanalysis.tables import cells, config, read, write
+from src.reanalysis.time_errors import COLUMNS as TIME_ERROR_COLUMNS, time_error_rows
 from src.utils.formats import read_jsonl
 from sklearn.metrics import cohen_kappa_score
 
@@ -16,10 +19,7 @@ from src.core.stats import estimate as estimate_grouped, estimate_row, wilson_in
 
 FEATURES = dict(category=str, history_accuracy=float, boundary=float, ts=float, gap=float, undated_gap=float,
                 answer_key=str, holder_scores=dict, answer_margin=float, verdict=str, second_verdict=str,
-                code=str, distance_band=str,
-                gold_stratum=str, contemporaneous=float, chance_uniform=float, chance_weighted_closed=float,
-                chance_model_prior=float, excess_uniform=float, excess_weighted_closed=float,
-                excess_model_prior=float, unsupported=float, coverage=int, inventory_size=int)
+                code=str, distance_band=str, **TIME_ERROR_COLUMNS)
 
 
 def class_cells(rows, by, categories):
@@ -287,7 +287,16 @@ def analyse(cfg, out):
         result.extend(nonanswers(raw, a.nonanswers))
     result.extend(label_audits(audit_labels(a.inputs)))
     if a.inputs.time_errors:
-        result.extend(time_errors(read(a.inputs.time_errors), a.time_error_metrics, B=a.audit_B, seed=a.audit_seed))
+        temporal = read(a.inputs.time_errors)
+    elif a.inputs.timelines:
+        answers = native.annual if native else read(a.inputs.answers).to_dict("records")
+        records = list(time_error_rows(answers, read_support(a.inputs.timelines), a.dated_forms))
+        table.write(out / "time_error_rows.jsonl", records, "rows", TIME_ERROR_COLUMNS)
+        temporal = pd.DataFrame.from_records(records, columns=[*table.ROWS, *TIME_ERROR_COLUMNS])
+    else:
+        temporal = None
+    if temporal is not None:
+        result.extend(time_errors(temporal, a.time_error_metrics, B=a.audit_B, seed=a.audit_seed))
     write(out, result, extra=dict(count=int))
 
 

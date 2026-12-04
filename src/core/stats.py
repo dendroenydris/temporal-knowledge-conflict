@@ -394,7 +394,7 @@ def _ratio_parts(rows, scores, e, cell):
 
 def _row_sums(rows, scores, e, cell, domain):
     """(rows in `domain`, per resampled unit [n, d] the value sum and count of the cell's rows there; normalize: both
-    over the unit's rows in the cell; macro: the unit's mean over 1, units without a value at 0)."""
+    over the unit's rows in the cell; include_all_units: retain zero counts outside the domain; macro: the unit's mean over 1, units without a value at 0)."""
     c = cell_rows(rows, e.arm, cell)
     a = c
     for k, x in domain.items():
@@ -409,9 +409,11 @@ def _row_sums(rows, scores, e, cell, domain):
     sums = a.groupby(e.unit)["value"].agg(n="sum", d="size")
     if e.params.get("macro"):
         sums = sums.div(sums["d"], axis=0).reindex(c[e.unit].unique(), fill_value=0).sort_index()
-    if e.params.get("normalize"):
+    if e.params.get("normalize") or e.params.get("include_all_units"):
         exposure = c.groupby(e.unit).size()
-        sums = sums.reindex(exposure.index, fill_value=0).div(exposure, axis=0)
+        sums = sums.reindex(exposure.index, fill_value=0)
+        if e.params.get("normalize"):
+            sums = sums.div(exposure, axis=0)
     return a, sums
 
 
