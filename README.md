@@ -49,6 +49,7 @@ python -m src.run data=<step>
 ```
 
 Study tables and a `manifest.json` (commit, resolved config, input hashes, seeds) go to `outputs/study/...`.
+The scripts skip a run with the same resolved config; after editing a file a config points to, delete that run.
 Any config value can be overridden on the command line.
 
 | Study type | What it measures |

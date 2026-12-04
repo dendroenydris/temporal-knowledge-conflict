@@ -61,3 +61,14 @@ def test_saved_applicability_preserves_empty_sets_and_reads_legacy_gold():
     for fields, expected in [({}, ["Q1"]), ({"applicable": []}, []),
                              ({"applicable": ["Q1"], "primary_applicable": []}, [])]:
         assert applicability(row | fields, "primary") == saved_answer(row | fields)["G"] == expected
+
+
+def test_bystander_halves_follow_reference_year_scores():
+    from src.reanalysis.value_support import LiftPanel
+
+    years = {2000: {"scores": dict(A=0, B=1, C=3, D=5)}, 2010: {"scores": dict(A=10, B=7, C=3, D=2)}}
+    tenures = {"A": {2010}, "B": {1980}, "C": {1981}, "D": {1982}}
+    for selection, expected in (("all", 9), ("hi", 11.5), ("lo", 4)):
+        panel = LiftPanel(years, tenures, far=4, window=5, bystanders=selection)
+        assert panel.lift("A", 2010) == expected
+        assert panel.lift("A", 2010, score_ref={2000: {"A": 0, "B": 1}}) == 4

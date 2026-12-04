@@ -59,7 +59,7 @@ def boundary_pairs(panel, years, periods, *, window):
                               wrong_period=error, correct=not error)
 
 
-def build_panel(rows, scores, *, far, window, timelines=None, witness_form=None, swaps=None, tier="primary"):
+def build_panel(rows, scores, *, far, window, timelines=None, witness_form=None, swaps=None, tier="primary", bystanders="all"):
     """Return the holder panel and the one-row-per-state contrasts derived from it."""
     if rows.row.duplicated().any():
         raise ValueError("support rows need unique row ids in their accompanying scores table")
@@ -110,7 +110,7 @@ def build_panel(rows, scores, *, far, window, timelines=None, witness_form=None,
             continue
         fit = SupportFit(states, timeline or periods, subject)
         periods = fit.valid
-        predictors = StatePredictors(fit, far=far, window=window)
+        predictors = StatePredictors(fit, far=far, window=window, bystanders=bystanders)
         forms_by_history, correct_holders = defaultdict(list), {}
         for (history, form), years in states.items():
             forms_by_history[history].append(form)
@@ -464,6 +464,8 @@ def analyse(cfg, out):
             extra_units.extend(units)
 
     if a.inputs.features:
+        if a.bystanders != "all":
+            raise ValueError("bystander selection requires source rows and scores; unset study.inputs.features")
         rows = read(a.inputs.features)
     else:
         built = defaultdict(list)
@@ -475,7 +477,7 @@ def analyse(cfg, out):
             swaps = swap_scores(read(p), read(p.with_name("scores.jsonl"), "scores"))
         for kind, record in build_panel(raw_rows, read(a.inputs.scores, "scores"), swaps=swaps,
                                         far=a.far, window=a.window, timelines=timelines, witness_form=a.witness_form,
-                                        tier=a.applicability):
+                                        tier=a.applicability, bystanders=a.bystanders):
             built[kind].append(record)
         table.write(out / "rows.jsonl", built["holder"], "rows", HOLDER_COLUMNS)
         rows = pd.DataFrame(built["state"]) if built["state"] else raw_rows.iloc[:0].copy()

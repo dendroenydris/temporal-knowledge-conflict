@@ -104,7 +104,10 @@ class SupportFit:
 class LiftPanel:
     """Compare scores to same-prompt bystanders in reference years."""
 
-    def __init__(self, years: dict, holder_tenures: dict, *, far: int, window: int):
+    def __init__(self, years: dict, holder_tenures: dict, *, far: int, window: int, bystanders="all"):
+        if bystanders not in ("all", "hi", "lo"):
+            raise ValueError(f"unknown bystander selection {bystanders!r}")
+        self.bystanders = bystanders
         self.far, self.window = far, window
         self.dist = {q: {y: tenure_distance(holder_tenures[q], y) for y in years} for q in holder_tenures
                      if holder_tenures[q]}
@@ -138,6 +141,10 @@ class LiftPanel:
                 continue
             ex = self.excluded[T] | self.excluded[y] | {q} | set(pair)
             B = [b for b in ST[T] if b in SR[y] and b not in ex and abs(dist[b][T]) >= far and abs(dist[b][y]) >= far]
+            if self.bystanders != "all" and len(B) >= 2:
+                B.sort(key=SR[y].__getitem__)
+                mid = len(B) // 2
+                B = B[mid:] if self.bystanders == "hi" else B[:mid]
             if not B:
                 continue
             vals.append((y, (ST[T][q] - np.mean([ST[T][b] for b in B])) - (SR[y][q] - np.mean([SR[y][b] for b in B]))))
@@ -184,9 +191,9 @@ def scored_holders(st: dict, tenures: dict) -> list:
 class StatePredictors:
     """Prospective predictors using reference years away from the query."""
 
-    def __init__(self, fit: SupportFit, *, far: int, window: int):
+    def __init__(self, fit: SupportFit, *, far: int, window: int, bystanders="all"):
         self.fit, self.far, self.window = fit, far, window
-        self.panels = {key: LiftPanel(ys, fit.valid.get(key[0], {}), far=far, window=window)
+        self.panels = {key: LiftPanel(ys, fit.valid.get(key[0], {}), far=far, window=window, bystanders=bystanders)
                        for key, ys in fit.states.items()}
         self._terms = {}
 

@@ -119,7 +119,7 @@ Only singletons carry a gold answer.
 
 **Far-year margin**: the part of the support margin between the gold holder and its nearest-tenure competitor that is not time-specific: the margin minus the difference of their lifts, the two holders sharing reference years and bystanders.
 
-**Conflict / gap**: a wrong dated answer is a conflict when the model names the applicable holder under the other dated form or an intervention restoring the asked time; otherwise a gap. Without an applicable holder the state is unassessable.
+**Conflict / gap**: a wrong dated answer is a conflict when the model names the applicable holder under the other dated form or an intervention restoring the asked time; otherwise unconfirmed (possibly knowledge absence). Without an applicable holder the state is unassessable.
 
 **Own-time recovery arm**: an intervention arm that restores the asked time in the model's state (a write or push toward the asked year, or a strengthened own-time direction). Its answers are recovery answers; a cue answer is an answer to the same-year question asked with a time cue (year in words, an event, the year first).
 

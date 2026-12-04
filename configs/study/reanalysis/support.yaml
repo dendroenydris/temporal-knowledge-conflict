@@ -7,6 +7,7 @@ inputs:
   timelines: ${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl
   features: null
 far: 4
+bystanders: all  # all, hi or lo by reference-year score
 window: 5
 witness_form: year_last
 applicability: primary
