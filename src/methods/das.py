@@ -299,7 +299,7 @@ def save(directory: Path, fid: str, bases: dict, meta: dict) -> None:
     os.replace(directory / f"{fid}.json.tmp", directory / f"{fid}.json")
 
 
-def load(directory, fid: str) -> tuple[dict | None, str | None]:
+def load(directory, fid: str, *, frozen=False) -> tuple[dict | None, str | None]:
     """({layer: basis [w, d]}, None), or (None, why the frame is unavailable)."""
     p = Path(directory) / f"{fid}.pt"
     if not (p.exists() and p.with_suffix(".json").exists()):
@@ -308,4 +308,8 @@ def load(directory, fid: str) -> tuple[dict | None, str | None]:
     if meta.get("fit_status", meta.get("status", "completed")) != "completed":
         return None, f"fit stopped as futile at update {meta.get('stopped_at') or meta.get('stopped_at_update')}"
     z = torch.load(p, map_location="cpu", weights_only=False)
-    return {int(l): B.float() for l, B in z["bases"].items()}, None
+    bases = {int(l): B.float() for l, B in z["bases"].items()}
+    if frozen and (meta.get("id") != fid or z.get("meta", {}).get("id") != fid
+                   or {int(l): m["width"] for l, m in meta["layers"].items()} != {l: len(B) for l, B in bases.items()}):
+        return None, f"frame {fid} has inconsistent JSON and tensor metadata"
+    return bases, None

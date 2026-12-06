@@ -1,0 +1,18 @@
+defaults:
+  - /study/time_frame/adapter_reuse@_here_
+  - _self_
+
+# Compare the single-layer and joint frames against the same native endpoints.
+inputs:
+  frame: null
+  frame_meta: null
+  frames:
+    BDAS-MT-star-f1-s103:
+      - ${study.reuse.frames_dir}/BDAS-MT-star-f1-s103.pt
+      - ${study.reuse.frames_dir}/BDAS-MT-star-f1-s103.json
+    BDAS-MT-band-f0-s103:
+      - ${study.reuse.frames_dir}/BDAS-MT-band-f0-s103.pt
+      - ${study.reuse.frames_dir}/BDAS-MT-band-f0-s103.json
+reuse:
+  frame_id: null
+  layers: []

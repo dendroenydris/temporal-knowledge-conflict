@@ -16,6 +16,7 @@ from src.methods import das
 from src.methods.controls import random_basis
 from src.methods.patching import patches, recorded
 from src.study.arms import Arm
+from src.utils.formats import read_json
 
 
 YEAR_LO, YEAR_HI, OPEN_SPAN = 1990, 2024, 4
@@ -23,18 +24,62 @@ INF = float("inf")
 HELD = {"asked", "other_holder", "applicability_uncertain"}
 
 
-def learned_prompt(model, q):
-    """Dated input, candidate continuations, and time, read and shared answer-prefix positions."""
+def dated_prompt(model, text, year, candidates):
     from os.path import commonprefix
 
-    p = model.tokenize(q.text, {"time": str(q.columns["time"])})
+    p = model.tokenize(text, {"time": str(year)})
     ids = list(p.input_ids)
-    conts = {h: model.continuation_ids(ids, c) for h, c in q.candidates.items()}
-    prefix = commonprefix(list(conts.values()))
+    conts = {h: model.continuation_ids(ids, c) for h, c in candidates.items()}
+    return p, ids, conts, commonprefix(list(conts.values()))
+
+
+def learned_prompt(model, q):
+    """Dated input, candidate continuations, and time, read and shared answer-prefix positions."""
+    p, ids, conts, prefix = dated_prompt(model, q.text, q.columns["time"], q.candidates)
     a, b = p.spans["time"]
     sites = {"Y": list(range(a, b)), "R": list(range(b, len(ids))),
              "C": list(range(len(ids), len(ids) + len(prefix)))}
     return ids, conts, prefix, sites
+
+
+def adapter_reuse_inputs(cfg, block):
+    """Bind the saved date-swap pairs to the acquisition checkpoint and trained-format queries."""
+    root = Path(cfg.adapters) / f"block{block}" / "acquisition"
+    replay = Path(cfg.pairs) / "order" / str(block) / "acquisition"
+    query = root / "internal" / "queries.json"
+    trained = {q["question_id"]: q for q in read_json(query)}
+    pairs = []
+    for pair in read_json(replay / "pairs.json"):
+        if pair["template"] != "Q1":
+            continue
+        number = pair["queries"]
+        person = [trained[q["source_question_id"]] for q in number]
+        for n, p in zip(number, person, strict=True):
+            if (any(n[k] != p[k] for k in ("year", "subject_id", "period", "gold", "holders", "template_id"))
+                    or n["person_target_ids"] != p["target_ids"]):
+                raise ValueError(f"query does not match the saved acquisition materials: {p['question_id']}")
+        pairs.append({"number": number, "person": person})
+    return root / "adapter.pt", pairs
+
+
+def adapter_reuse_prompt(model, query, form):
+    """Re-tokenize the saved chat and derive the first-divergent readout and intervention sites."""
+    values = {h: h if form == "person" else h.removeprefix("Person ") for h in query["holders"]}
+    q, ids, conts, prefix = dated_prompt(model, query["text"], query["year"], values)
+    if ids != query["prompt_ids"] or conts != query["target_ids"]:
+        raise ValueError(f"chat tokens differ from saved query {query['question_id']}")
+    k = len(prefix)
+    if len(conts) != 2 or any(len(c) <= k or c[k] == model.end_of_turn_id for c in conts.values()):
+        raise ValueError(f"no distinct value tokens in {query['question_id']}")
+    a, b = q.spans["time"]
+    if form == "person":
+        C = tuple(range(len(ids), len(ids) + k))
+        if not C:
+            raise ValueError(f"no trained-format prefix in {query['question_id']}")
+        sites = {"C": C, "C_last": C[-1:]}
+    else:
+        sites = {"R": tuple(range(b, len(ids)))}
+    return tuple(ids + prefix), conts, k, (a, b), sites
 
 
 def held_identity(native):

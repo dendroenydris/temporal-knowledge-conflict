@@ -38,6 +38,12 @@ def _random_basis(width, rank, seed, layer):
     return q.T.float().contiguous()
 
 
+@lru_cache(maxsize=32)
+def _random_basis_on_device(width, rank, seed, layer, device):
+    # Control patches only read these frames, so all units can share the device copy.
+    return _random_basis(width, rank, seed, layer).to(device)
+
+
 def gaussian_like(ref, seed):
     """Seeded Gaussian [|P|, d] scaled to ||ref_p|| per position."""
     z = seeded_gaussian(ref.shape, seed).to(ref.device)
@@ -144,8 +150,11 @@ def gaussian_in(B: torch.Tensor, n: int, seed: int) -> torch.Tensor:
 def matched(arm: Arm, kind: str, seed: int, *, name: str | None = None) -> Arm:
     """The control of `kind` of an interchange or add arm."""
     p, pos = arm.params, arm.params["positions"]
-    rand = lambda l, B: random_basis(int(B.shape[1]), int(B.shape[0]), seed, l)
     sd = lambda l: seeded_int(arm.name, kind, seed, l, digits=12)
+
+    def rand(l, B):
+        device = B.device if arm.op == "interchange" and kind in ("width", "dose", "dose_by_layer") else "cpu"
+        return _random_basis_on_device(int(B.shape[1]), int(B.shape[0]), seed, l, device)
 
     def proposal(l):
         if arm.op == "interchange":

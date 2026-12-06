@@ -315,6 +315,9 @@ both role and year (the opposite corner).
 
 **Reanalysis**: a table-based study under `study=reanalysis/<name>` that computes estimates from saved study tables across models on the CPU, with no model forward.
 
+**Frozen-frame fraction**: the write-induced margin change relative to the native change, computed either as a ratio
+of adapter-block means or as a mean of each block's own ratio.
+
 **Data step**: one build of a dataset (timelines, bundle, cohort, materials, support, rebound, reserve) from the pinned external inputs.
 
 **Unit**: what an estimate resamples as one independent draw: a subject, a history, a training block, a fictional record group.

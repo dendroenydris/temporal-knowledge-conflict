@@ -15,12 +15,13 @@ import torch
 from omegaconf import DictConfig, OmegaConf
 
 from src.core import table
-from src.core.outcomes import hit, outcome
+from src.core.outcomes import hit, margin, outcome
 from src.core.stats import WHERE
 from src.data.history import read_support
 from src.methods import das as fr
 from src.methods.controls import matched
 from src.methods.das import head_span
+from src.scenarios.fictional import same_outside
 from src.studies.time_helpers import fit_and_save
 from src.study import units as su
 from src.study.arms import NATIVE, Arm, heads, interchange, set_state
@@ -827,8 +828,7 @@ def learned_adapter_units(ctx, order, block) -> list[Unit]:
         questions = {i: learned_prompt(lm, p) for i, p in pair.items()}
         p, _, cp, spans = questions[0]
         d, _, dp, d_spans = questions[1]
-        outside = [i for i in range(len(p)) if i not in spans["Y"]]
-        if spans != d_spans or cp != dp or len(p) != len(d) or any(p[i] != d[i] for i in outside):
+        if spans != d_spans or cp != dp or not same_outside(p, d, spans["Y"]):
             continue
         for i in (0, 1):
             base, donor = pair[i], pair[1 - i]
@@ -933,6 +933,138 @@ def run_adapters(cfg, out, ctx, form) -> None:
                     run_study(ctx.model, adapter_study(ctx, form, pairs, name, int(b)), out, info)
                 if name in learned_names:
                     run_study(ctx.model, learned_adapter_study(ctx, units, name), out, {**info, "adapter": name})
+
+
+def adapter_reuse_units(model, pairs, block):
+    """Keep both year-swap directions, with one scoring input per direction and format."""
+    from src.studies.time_helpers import adapter_reuse_prompt
+
+    units = []
+    for pair in pairs:
+        for form, qs in pair.items():
+            context = [adapter_reuse_prompt(model, q, form) for q in qs]
+            (p, pc, k, (a, b), sites), (d, dc, dk, year, ds) = context
+            if ((a, b) != year or not same_outside(p, d, range(a, b))
+                    or p[a:b] == d[a:b] or sites != ds or pc != dc or k != dk
+                    or qs[0]["subject_id"] != qs[1]["subject_id"] or qs[0]["gold"] == qs[1]["gold"]):
+                raise ValueError(f"unaligned year swap: {qs[0]['question_id']}")
+            prompts = (p, d)
+            for i, q in enumerate(qs):
+                donor = qs[1 - i]
+                units.append(Unit(f"{q['question_id']}<{donor['question_id']}", q["subject_id"],
+                                  list(prompts[i]), {h: [c[k]] for h, c in pc.items()},
+                                  {"base": q["gold"], "source": donor["gold"]},
+                                  {"block": block, "form": form, "time": q["year"], "source_time": donor["year"]},
+                                  {"prompts": prompts, "direction": i, "sites": sites}))
+    return units
+
+
+def adapter_reuse_study(ctx, units, frames) -> Study:
+    """Capture each format's two endpoints once and reuse them across arms and directions."""
+    from src.interventions import capture
+
+    e, lm = ctx.e, ctx.model
+    incremental = bool(e.inputs.get("frames"))
+    frame_layers = {l for B in frames.values() for l in B}
+    profile = set(e.reuse.layers) | (set() if incremental else frame_layers)
+    capture_layers = tuple(sorted(profile | frame_layers))
+    full_layers = [(l,) for l in sorted(profile)]
+    full_layers.extend(dict.fromkeys(tuple(sorted(B)) for B in frames.values() if len(B) > 1))
+
+    @lru_cache(maxsize=1)
+    def endpoints(prompts, positions):
+        return capture(lm, prompts, positions, layers=capture_layers)
+
+    def arms(u):
+        prompts, sites, donor = u.data["prompts"], u.data["sites"], 1 - u.data["direction"]
+        positions = next(iter(sites.values()))  # R or all of C, which contains C_last
+        h = endpoints(prompts, positions)[:, donor]
+        out = [replace(NATIVE, name="source_time", role="reference", prompt=list(prompts[donor]))]
+        for site, pos in sites.items():
+            at = [positions.index(i) for i in pos]
+            h_site = dict(zip(capture_layers, h[:, at]))
+
+            def args(layers):
+                layer = ",".join(map(str, layers))
+                return f"{site}-L{layer}", {l: h_site[l] for l in layers}, dict(site=site, layer=layer, source="donor")
+
+            for layers in full_layers:
+                name, states, cols = args(layers)
+                out.append(set_state(f"full@{name}", states, pos, **cols))
+            for fid, B in frames.items():
+                name, states, cols = args(sorted(B))
+                suffix = f":{fid}" if incremental else ""
+                a = interchange(f"frozen@{name}{suffix}", B, states, pos, frame=fid,
+                                frame_width=sum(len(b) for b in B.values()), **cols)
+                out.append(a)
+                dose = "dose_by_layer" if len(B) > 1 else "dose"
+                out.extend(matched(a, method, seed, name=f"{a.name}~{kind}-s{seed}")
+                           for seed in e.reuse.control_seeds for kind, method in (("width", "width"), ("dose", dose)))
+        return out
+
+    # Each candidate is just its deciding token after the shared prefix, so no rollout is needed.
+    return _study(e, lm, None, lambda: units, arms, lambda u, tokens, done: {}, max_new=0, batch=int(e.batch))
+
+
+def load_adapter_reuse_frames(ctx, study, out):
+    from src.interventions.hooks import device_of
+    from src.utils.formats import sha256_file, write_json
+
+    frames, provenance = {}, {}
+    paths = study.inputs.get("frames") or {study.reuse.frame_id: [study.inputs.frame, study.inputs.frame_meta]}
+    device = device_of(ctx.model)
+    for fid, files in paths.items():
+        path, meta = map(Path, files)
+        if path.name != f"{fid}.pt" or meta != path.with_suffix(".json"):
+            raise ValueError(f"expected sibling frame files for {fid}: {path}, {meta}")
+        basis, reason = fr.load(path.parent, fid, frozen=True)
+        if basis is None:
+            raise ValueError(reason)
+        frames[fid] = {l: b.to(device) for l, b in basis.items()}
+        provenance[fid] = {"path": str(path), "sha256": sha256_file(path)}
+    write_json(out / "frame-inputs.json", provenance)
+    return frames
+
+
+def run_adapter_reuse(cfg, out, ctx=None) -> None:
+    from src.methods.lora import LoraRecipe, adapter_scan
+    from src.studies.time_helpers import adapter_reuse_inputs
+
+    e = cfg.study
+    ctx = Context(cfg, out) if ctx is None else ctx
+    frames = load_adapter_reuse_frames(ctx, e, out)
+    info = {**run_info(cfg), "adapter": "acquisition"}
+    with adapter_scan(ctx.model, LoraRecipe(), seed=20261023) as load:
+        for block in e.reuse.blocks:
+            path, pairs = adapter_reuse_inputs(e.reuse, block)
+            units = adapter_reuse_units(ctx.model, pairs[:e.limit], block)
+            load(path)  # PEFT keys and values are checked by the release restore path.
+            run_study(ctx.model, adapter_reuse_study(ctx, units, frames), out, info)
+
+
+def reuse_readouts(cfg, out):
+    """Signed score margin, swing and share for each directed pair and intervention."""
+    from src.utils.formats import write_jsonl
+
+    path = Path(cfg.study.inputs.rows or out / "rows.jsonl")
+    rows = table.read(path, "rows", COLUMNS)
+    scores = table.read(path.with_name("scores.jsonl"), "scores")
+    rows["margin"] = margin(rows, scores, "source", "base")
+    readouts = []
+    keys = ["model", "form", "adapter", "block", "unit"]
+    for _, g in rows.groupby(keys, sort=False):
+        margins = g.loc[g.role.isin(("native", "reference"))].set_index("arm")["margin"].to_dict()
+        native = margins["native"]
+        swing = margins["source_time"] - native
+        for r in g.itertuples():
+            if r.role in ("treatment", "control"):
+                m = r.margin
+                delta = m - native
+                readouts.append({k: getattr(r, k) for k in (*keys, "subject", "time", "source_time", "labels", "site",
+                                 "layer", "arm", "frame", "seed", "control_kind", "write_norm", "write_target", "match_error")}
+                                | {"margin": m, "baseline_margin": native, "delta": delta, "native_s": swing,
+                                   "fraction": delta / swing if abs(swing) > 0.1 else None})
+    write_jsonl(out / "pair_readouts.jsonl", readouts)
 
 
 # ---- episodes: the whole state from the asked time on swapped, in fictional office records ----
@@ -1085,6 +1217,10 @@ def run(cfg: DictConfig, out: Path) -> None:
     if cfg.study.get("scenario") == "record_group":
         st, x = compound_study(cfg, out)
         return run_study(x.model, st, out, info)
+    if cfg.study.name == "adapter_reuse":
+        if cfg.model.name != "llama3_8b":
+            raise ValueError("the saved acquisition adapters require Llama-3-8B-Instruct")
+        return run_adapter_reuse(cfg, out)
     ctx = Context(cfg, out)
     if cfg.study.get("adapters"):
         return run_adapters(cfg, out, ctx, cfg.study.form)
@@ -1167,4 +1303,4 @@ def AFTER(est, cfg, out):
     table.append(out / "estimates.jsonl", records, "estimates")
 
 
-STAGES = {"fit": fit, "run": run}
+STAGES = {"fit": fit, "run": run, "readouts": reuse_readouts}

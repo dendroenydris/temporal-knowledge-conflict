@@ -1,0 +1,28 @@
+# Acquisition adapters and aligned pairs with number-only and trained answer formats.
+module: src.studies.time_frame
+name: adapter_reuse
+stages: [run, readouts, estimate]
+inputs:
+  frame: ${study.reuse.frames_dir}/${study.reuse.frame_id}.pt
+  frame_meta: ${study.reuse.frames_dir}/${study.reuse.frame_id}.json
+  rows: null
+sites: {star: 23}
+forms: {}
+reuse:
+  frames_dir: ???
+  adapters: ???
+  pairs: ???
+  blocks: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+  frame_id: BDAS-MT-star-f0-s103
+  layers: [16, 20, 23, 26, 28, 30]
+  control_seeds: [104, 105, 106]
+batch: 24
+limit: null                         # pairs per block (both directions)
+B: 10000
+seed: 20261114
+estimands:
+  - &margin_shift {name: margin_shift, value: {margin: [source, base]}, statistic: difference, unit: block,
+     arm: {role: [treatment, control]}, against: native, by: [form, site, layer, arm]}
+  - &native_time_share {<<: *margin_shift, name: native_time_share, statistic: ratio,
+     denominator: {arm: source_time, against: native}, params: {per_unit: sum}}
+  - {<<: *native_time_share, name: native_time_share_mean_block, params: {per_unit: ratio}}
