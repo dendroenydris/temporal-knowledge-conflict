@@ -5,6 +5,7 @@ stages: [run, estimate]
 inputs:
   rows: null
   frames_run: ${study_run:time_frame/interchange,${model.name}}
+  final_answers: null  # final resolved rows, when separate from the native answer collection
   scan_rows: ${study_run:time_write/scan,${model.name}}/rows.jsonl
 sites: {star: [23], band: [10, 12, 14, 16, 18, 20, 22]}
 layer_sites: {in: 16, star: 23, late: 28}

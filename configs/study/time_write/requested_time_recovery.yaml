@@ -1,0 +1,29 @@
+# Requested-time writes across decidable wrong-period states. Year-last takes precedence when both forms fail.
+defaults:
+  - /study/time_write/_defaults@_here_
+  - _self_
+
+name: requested_time_recovery
+allow_empty: true
+inputs:
+  shards: null  # estimate: completed subject-shard directories instead of inputs.rows
+  support: ${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl
+  conflict_names: ["${paths.data_dir}/metadata/names/conflict.json", "${paths.data_dir}/metadata/names/lenient.json"]
+hosts: [wrong_period_known, not_elicited]
+coverage: {shard: {count: 1, index: 0}, positive_controls: 16}
+max_new: 64
+batch: 32
+written:
+  same_time: {sites: [star, band], slots: [a], controls: {dose: [104]}}
+  positive_cross_year: {hosts: [positive_control], sites: [star, band], slots: [a], controls: {dose: [104]}}
+  contrast: {sites: [star, band], controls: {in_frame: [104, 105, 106], dose: [104, 105, 106]}}
+  gain: {hosts: [wrong_period_known, not_elicited], sites: [band], alpha: 1.5, controls: {}}
+estimands:
+  - &matched {name: net_recovery, value: hit:gold, statistic: difference, arm: [same_time@star, same_time@band],
+     against: "control:dose", by: [form, stratum, same_form_witness, arm]}
+  - {<<: *matched, name: write_only_recovery, value: column:write_only, statistic: mean, against: null}
+  - {<<: *matched, name: margin_recovery, value: {margin: [gold, wp]}}
+  - {<<: *matched, name: cross_year_positive_control, value: hit:alternate,
+     arm: [positive_cross_year@star, positive_cross_year@band], by: [form, arm]}
+  - {<<: *matched, name: contrast_recovery, arm: [contrast@star, contrast@band]}
+  - {<<: *matched, name: gain_recovery, arm: "Own:band:1.5", against: "Rand:band:1.5", by: [form, stratum]}

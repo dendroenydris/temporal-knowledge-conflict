@@ -12,15 +12,15 @@ from src.utils.formats import dumps, read_jsonl
 S, I, F, B, D, L = str, int, float, bool, dict, list    # D: a JSON object, L: a JSON list
 
 ROWS = {
-    "row": I, "study": S, "config": S, "model": S, "adapter": S, "block": I,
+    "row": I, "row_key": S, "shard": S, "state_id": S, "study": S, "config": S, "model": S, "adapter": S, "block": I,
     "unit": S, "subject": S, "history": S, "scenario": S, "fold": I, "split": S, "stratum": S,
     "question": S, "form": S, "time": I, "time_expr": S, "context": S, "labels": D,
     "arm": S, "role": S, "control_of": S, "control_kind": S, "op": S, "layer": S, "span": S, "frame": S, "heads": S,
     "source": S, "source_unit": S, "source_time": I, "strength": F, "seed": I,
     "write_norm": F, "write_target": F, "match_error": F,
-    "text": S, "tokens": L, "done": B, "answer_form": S, "identity": S, "identities": L, "relation": S, "landing_time": I, "missing": S,
+    "text": S, "tokens": L, "done": B, "answer_form": S, "identity": S, "identities": L, "relation": S, "category": S, "landing_time": I, "missing": S,
 }
-SCORES = {"row": I, "kind": S, "layer": I, "candidate": S, "versus": S, "roles": S, "value": F}
+SCORES = {"row": I, "row_key": S, "kind": S, "layer": I, "candidate": S, "versus": S, "roles": S, "value": F}
 ESTIMATES = {
     "study": S, "config": S, "model": S, "estimand": S, "statistic": S, "value": S, "arm": S, "against": S, "by": D,
     "estimate": F, "lo": F, "hi": F, "level": F, "n_units": I, "n_rows": I, "n_missing": I, "unit": S, "B": I, "seed": I,

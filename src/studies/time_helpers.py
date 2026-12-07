@@ -1,6 +1,7 @@
 """Year-state clamps, tenure geometry and frame fitting rules for time studies."""
 from __future__ import annotations
 
+import re
 from functools import partial
 from pathlib import Path
 from typing import Sequence
@@ -22,6 +23,30 @@ from src.utils.formats import read_json
 YEAR_LO, YEAR_HI, OPEN_SPAN = 1990, 2024, 4
 INF = float("inf")
 HELD = {"asked", "other_holder", "applicability_uncertain"}
+
+
+WINDOW_COLUMNS = {"host_kind": str, "time_w": int, "gold_by_year": dict, "window_holders": list,
+                  "natives": dict, "references": list}
+WINDOW_ARM = re.compile(r"window[+-]\d+@\w+")
+
+
+def window_host_maps(rows) -> dict:
+    """(model, unit) -> the host (kind, gold, time, T_w, gold by year, references) and its map {year: the history's
+    holder the window write at that year names, or None}, with the window rows by year."""
+    out = {}
+    for (m, u), g in rows.groupby(["model", "unit"], sort=False):
+        x = g.iloc[0]
+        G = {int(y): h for y, h in (x.get("gold_by_year") or {}).items()}
+        held = {h for h in G.values() if h}
+        win = g[g["arm"].map(lambda a: bool(WINDOW_ARM.fullmatch(str(a))))]
+        mp = {int(y): (i if i in held and m_ is None else None) for y, i, m_ in zip(win["source_time"], win["identity"], win["missing"])}
+        out[(m, u)] = {"kind": x["host_kind"], "gold": (x["labels"] or {}).get("gold"), "year": int(x["time"]),
+                       "T_w": None if x["time_w"] is None else int(x["time_w"]), "G": G, "map": mp,
+                       "window_holders": set(x.get("window_holders") or ()),
+                       "refs": list(x.get("references") or []), "rows": dict(zip(win["source_time"].astype(int), win.index)),
+                       "natives": {int(y): c for y, c in (x.get("natives") or {}).items()}, "history": x["history"],
+                       "subject": x["subject"], "model": m}
+    return out
 
 
 def dated_prompt(model, text, year, candidates):

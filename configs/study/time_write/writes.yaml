@@ -3,25 +3,20 @@
 # frame and its dose at the write's actual L2) and in-tenure years of the target holder (mid, far; controls: an
 # in-frame random direction and the random-frame dose). Mirror rows write the own tenure and the T_w holder's, at the
 # main layer with donor a only.
-module: src.studies.time_write
+defaults:
+  - /study/time_write/_defaults@_here_
+  - _self_
+
 name: writes
-stages: [run, estimate]
-inputs:
-  frames_run: ${study_run:time_frame/interchange,${model.name}}   # a time_frame interchange run
-  rows: null
-form: year_last     # the question form of the frames run (configs/prompts)
 target_rule: incumbent
 hosts: [wrong_period_known, mirror, native_correct]
 native_correct: {per_subject: 6, donor_candidates: 2, plan_key: llama3}
-limit: null
 written:
   same_time: {hosts: [wrong_period_known, mirror], sites: [star, band], slots: [a, b], per_host: {mirror: {sites: [star], slots: [a]}}, controls: {width: [104], dose: [104]}}
   mid: {hosts: [wrong_period_known, mirror], sites: [star, band], slots: [a, b], per_host: {mirror: {sites: [star], slots: [a]}}, controls: {in_frame: [104], dose: [104]}}
   far: {hosts: [wrong_period_known, mirror], sites: [star, band], slots: [a, b], per_host: {mirror: {sites: [star], slots: [a]}}, controls: {in_frame: [104], dose: [104]}}
   wrong_period_time: {hosts: [native_correct], targets: [other], sites: [star, band], slots: [a],
                       controls: {width: [104], dose: [104]}}
-B: 10000
-seed: 20261114
 estimands:
   - {name: same_time_write_recovery, value: hit:gold, statistic: difference, where: has_time_w,
      arm: {arm: same_time@star, source_unit: a, host_kind: wrong_period_known}, against: control:dose}

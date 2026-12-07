@@ -280,6 +280,10 @@ for name and city reads K (the queried keeper) and K' (the other).
 route, the relation span between year and subject (Mid) and the subject span (S) each from either year (Mid and S set
 to that year's own states at every layer); cells S_only, S_removed, direct_only, direct_removed, mid_only and mid_removed are the six mixed runs, labelled per reading direction.
 
+**Date-token induction**: Replacing the last date token's state at a block before the repair band with the state from
+another year's question. A complement induction instead adds the alternate-year read-position difference outside the
+frame at a chosen band block, with a random addition in the same complement and at the same dose.
+
 **Year displacement**: the change of a span's states between two years of the same question (states at year d minus
 states at year b, per layer and position); added to another subject's states at year b it asks whether the change
 transfers across subjects.

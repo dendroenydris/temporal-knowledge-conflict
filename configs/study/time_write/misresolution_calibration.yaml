@@ -1,29 +1,35 @@
 # Recovery from induced time errors after a requested-time write or a dose-matched control.
 module: src.studies.time_write_calibration
 name: misresolution_calibration
-stages: [roster, run, estimate]
+stages: [run, estimate]
 inputs:
   frames_run: ${study_run:time_frame/interchange,${model.name}}
   decoder: ${study_run:time_read/frame_year,${model.name}}/decoder.json
   support: ${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl
+  final_answers: null
+  roster: null  # optional frozen schedule, including margin strata and locked donors where recorded
   rows: null
   scores: null
-early_block: 0
+# Date edits precede all published band layers. Complement edits are composed first at their chosen layer,
+# then repaired by the full band as a package, including any same-layer in-frame component.
+induction_blocks: [0]
+induction_operator: date_token  # date_token, complement, or both
 roster_seed: 20261130-misresolution-calibration
 dose_seed: 104
 margin_limit: 1.0
+margin_screen: null  # e.g. 2.0 adds its own signed (1, 2] clean-margin stratum
 batch: 1
 max_new: 24
 limit: null
 B: 10000
 seed: 20261023
 estimands:
-  - &scheduled {name: scheduled, value: column:scheduled, statistic: count, arm: sham, unit: unit, by: [model, form]}
-  - &induced {name: induced, value: column:induction, arm: induced, by: [model, form]}
-  - &repair {name: repair_gold, value: column:repair_gold, arm: repair, where: successful_induction, by: [model, form]}
-  - &control {name: dose_gold, value: column:repair_gold, arm: repair~dose, where: matched_induction, by: [model, form]}
-  - &alone {name: repair_only, value: column:repair_only, arm: repair, where: matched_induction, by: [model, form]}
-  - &shift {name: decoder_shift, value: column:decoded_shift, arm: induced, by: [model, form]}
+  - &scheduled {name: scheduled, value: column:scheduled, statistic: count, arm: sham, unit: unit, where: primary_margin, by: [model, form]}
+  - &induced {name: induced, value: column:induction, arm: induced, where: primary_margin, by: [model, form]}
+  - &repair {name: repair_gold, value: column:repair_gold, arm: repair, where: [primary_margin, successful_induction], by: [model, form]}
+  - &control {name: dose_gold, value: column:repair_gold, arm: repair~dose, where: [primary_margin, matched_induction], by: [model, form]}
+  - &alone {name: repair_only, value: column:repair_only, arm: repair, where: [primary_margin, matched_induction], by: [model, form]}
+  - &shift {name: decoder_shift, value: column:decoded_shift, arm: induced, where: primary_margin, by: [model, form]}
   - {<<: *scheduled, by: [model, form, stratum]}
   - {<<: *induced, by: [model, form, stratum]}
   - {<<: *repair, by: [model, form, stratum]}
@@ -31,6 +37,28 @@ estimands:
   - {<<: *alone, by: [model, form, stratum]}
   - {<<: *shift, by: [model, form, stratum]}
   - &removed {name: margin_removed, statistic: difference, value: {margin: [gold, alternate]},
-     arm: sham, against: induced, where: successful_induction, by: [model, form],}
+     arm: sham, against: induced, where: [primary_margin, successful_induction], by: [model, form],}
   - {<<: *removed, name: margin_restored, arm: repair, against: repair~dose}
   - {<<: *removed, name: margin_share_restored, statistic: ratio, arm: [repair, sham], against: [repair~dose, induced],}
+  - {<<: *induced, name: completed, where: null, value: column:completed, arm: sham, statistic: count,
+     by: [induction_operator, induction_block, margin_stratum]}
+  - &condition {<<: *removed, name: matched_margin_gain, arm: repair, against: repair~dose, where: matched_induction,
+     by: [induction_operator, induction_block, margin_stratum]}
+  - {<<: *condition, name: generated_net, value: hit:gold}
+  - {<<: *condition, name: removed_margin, arm: sham, against: induced}
+  - {<<: *alone, where: matched_induction, by: [induction_operator, induction_block, margin_stratum]}
+  - {<<: *induced, where: null, by: [induction_operator, induction_block, margin_stratum]}
+  - {<<: *scheduled, where: null, by: [induction_operator, induction_block, margin_stratum]}
+  - {<<: *shift, where: null, by: [induction_operator, induction_block, margin_stratum]}
+  - {<<: *shift, name: explicit_decoder_shift, where: null, value: column:explicit_decoded_shift, arm: explicit,
+     by: [induction_operator, induction_block, margin_stratum]}
+  - {<<: *shift, name: random_decoder_shift, where: null, value: column:random_decoded_shift, arm: random_induced,
+     by: [induction_operator, induction_block, margin_stratum]}
+  - {<<: *induced, name: random_induction, where: null, value: column:random_induction, arm: random_induced,
+     by: [induction_operator, induction_block, margin_stratum]}
+  - {<<: *alone, name: random_repair_only, arm: random_repair, value: column:random_repair_only,
+     where: random_matched_induction, by: [induction_operator, induction_block, margin_stratum]}
+  - {<<: *induced, name: induction_yield_completed, where: null, value: column:induction_yield,
+     by: [induction_operator, induction_block, margin_stratum]}
+  - {<<: *scheduled, name: successfully_matched, where: null, arm: repair, value: column:matched_count,
+     by: [induction_operator, induction_block, margin_stratum]}

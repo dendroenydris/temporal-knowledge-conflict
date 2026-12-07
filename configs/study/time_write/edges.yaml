@@ -4,22 +4,17 @@
 # of the same relation, fold and read-position tokens, whose history lacks the gold name) scored for the host's gold;
 # up to ten era-matched foreign names. Teacher-forced scores only. Does the gold score fall as the written year leaves
 # the gold tenure, more on the host than on the mismatched recipient?
-module: src.studies.time_write
+defaults:
+  - /study/time_write/_defaults@_here_
+  - _self_
+
 name: edges
-stages: [run, estimate]
-inputs:
-  frames_run: ${study_run:time_frame/interchange,${model.name}}   # a time_frame interchange run
-  rows: null
-form: year_last
 hosts: [wrong_period_known, not_elicited_one]
-limit: null
 mismatch: true          # a mismatched recipient per host
 foreign: 10             # era-matched foreign names per host
 score_only: true
 written:
   edges: {sites: [band], controls: {dose: every, width: every}}   # at every written year (seed 104)
-B: 10000
-seed: 20261114
 estimands:
   # edge-crossing drop of the gold score, host minus mismatched recipient, net of the random frame and the dose
   - {name: edge_drop_minus_width, value: {edge_drop: {minus: width, mismatch: true}}, arm: {}, by: [host_kind]}

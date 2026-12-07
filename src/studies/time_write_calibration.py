@@ -5,21 +5,24 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import torch
 
-from src.core import table
 from src.core.outcomes import decoded, labelled
 from src.core.stats import where
 from src.data.history import read_support
-from src.interventions import Row, capture, run as forward
-from src.methods.controls import TOLERANCE, matched
+from src.interventions import capture
+from src.interventions.hooks import dtype_of
+from src.methods.controls import TOLERANCE, calibrate, matched, seeded_gaussian
 from src.methods.patching import patches
+from src.methods.steering import add as add_vector, project
 from src.methods.probing import frame_features
 from src.models import load_model
-from src.study import plans, units as su
-from src.study.arms import Arm, compose, interchange, set_state
-from src.study.runner import Study, Unit, run_info, unit_rows
-from src.utils.formats import iter_jsonl, read_json, sha256_file, write_json
-from src.utils.hashing import seeded_key
+from src.studies.time_write import Context
+from src.study import units as su
+from src.study.arms import NATIVE, Arm, add, compose, interchange, set_state
+from src.study.runner import Study, Unit, run_info, run_study
+from src.utils.formats import iter_jsonl, read_json, sha256_file
+from src.utils.hashing import seeded_int, seeded_key
 
 
 def _native_correct(row, holders):
@@ -28,22 +31,9 @@ def _native_correct(row, holders):
             and row.get("endorsed") == holders)
 
 
-def _pair_rules(base, source, mid, margin, limit):
-    holders = base["G"] + source["G"]
-    return {
-        "non_singleton_applicable_endpoint": len(base["G"]) == len(source["G"]) == 1,
-        "same_holder": base["G"] != source["G"],
-        "no_single_transition_year": abs(base["year"] - source["year"]) == 1 or (
-            mid is not None and len(mid["G"]) != 1 and not (set(mid["G"] + mid["U"]) - set(holders))),
-        "endpoint_generation_not_correct": base["correct"] and source["correct"],
-        "missing_canonical_score": np.isfinite(margin),
-        "margin_above_limit": margin <= limit,
-    }
-
-
-def select_pairs(taxonomy, limit, seed):
+def select_pairs(taxonomy, limit, seed, *, margin_min=None):
     """Keep all eligible one-year pairs, then the lowest hash two-year pair per subject."""
-    histories, second, scheduled, excluded = defaultdict(dict), defaultdict(list), [], {}
+    histories, second, scheduled = defaultdict(dict), defaultdict(list), []
     for r in taxonomy.values():
         histories[r["history_id"]][r["year"]] = r
     for series in histories.values():
@@ -59,19 +49,20 @@ def select_pairs(taxonomy, limit, seed):
                 g, w = next(iter(base["G"]), None), next(iter(source["G"]), None)
                 a, z = scores.get(g), scores.get(w)
                 margin = float(a - z) if a is not None and z is not None and np.isfinite([a, z]).all() else np.nan
-                rules = _pair_rules(base, source, series.get((year + other_year) // 2), margin, limit)
-                if reason := next((name for name, ok in rules.items() if not ok), None):
-                    excluded[pair_id] = reason
+                mid = series.get((year + other_year) // 2)
+                if (len(base["G"]) != 1 or len(source["G"]) != 1 or g == w
+                        or not (base["correct"] and source["correct"]) or not margin <= limit
+                        or (abs(offset) == 2 and (mid is None or len(mid["G"]) == 1
+                                                  or set(mid["G"] + mid["U"]) - {g, w}))
+                        or (margin_min is not None and margin <= margin_min)):
                     continue
                 pair = dict(pair_id=pair_id, base=b, source=s, history_id=base["history_id"],
                             subject_id=base["subject_id"], year=year, source_year=other_year, span=abs(offset),
                             gold=g, alternate=w, margin_nats=margin)
                 (scheduled if abs(offset) == 1 else second[base["subject_id"]]).append(pair)
     for group in second.values():
-        chosen, *unused = sorted(group, key=lambda p: seeded_key(seed, p["subject_id"], p["base"], p["source"]))
-        scheduled.append(chosen)
-        excluded.update((p["pair_id"], "other_pair_selected_by_hash") for p in unused)
-    return sorted(scheduled, key=lambda p: (p["span"], p["pair_id"])), excluded
+        scheduled.append(min(group, key=lambda p: seeded_key(seed, p["subject_id"], p["base"], p["source"])))
+    return sorted(scheduled, key=lambda p: (p["span"], p["pair_id"]))
 
 
 def _date(q, b, s):
@@ -113,68 +104,60 @@ def _band_maps(fr, path):
     return maps
 
 
-def roster(cfg, out):
-    e = cfg.study
-    fr = su.FramesRun(e.inputs.frames_run, load_model(cfg.model, weights=False))
-    q, band, maps = fr.questions, fr.sites["band"], _band_maps(fr, e.inputs.decoder)
-    if not band or not 0 <= e.early_block < min(band):
-        raise ValueError("The induction block must precede the write band")
-    pool, taxonomy = defaultdict(list), _taxonomy(fr, e.inputs.support)
-    for r in su.correct_states(fr):
-        pool[r.time, fr.fold[r.subject]].append(r)
-    selected, excluded = select_pairs(taxonomy, e.margin_limit, e.roster_seed)
-
-    for p in selected:
-        b, s, y = p["base"], p["source"], p["year"]
-        fold, inner = fr.fold[p["subject_id"]], fr.inner[p["subject_id"]]
-        fid = fr.frame_id("band", 1 - fold)
-        order = sorted((r.id for r in pool[y, fold] if fr.inner[r.subject] != inner),
-                       key=lambda d: seeded_key(fr.key, "W2", b, d))[:2]
-        donors = [d for d in order if q.aligned(b, d)]
-        date = _date(q, b, s)
-        ids = [q.ids(sid) for sid in (b, s)]
-        checks = {"date_layout": bool(date),
-                  "scored_prompt": all(q.answer.question(q.rows[x]["text"]) == taxonomy[x]["prompt"] for x in (b, s)),
-                  "heldout_frame": fr.bases("band", 1 - fold) is not None,
-                  "donor": bool(donors), "decoder": str(inner) in maps.get(fid, {}).get("weights", {})}
-        p.update(fold=fold, inner=inner, frame=fid, donor=next(iter(donors), None), donor_slots=order,
-                 date_positions=date, date_token_ids=[[x[i] for i in date] for x in ids], checks=checks)
-    plans.require([p for p in selected if all(p["checks"].values())], "runnable calendar pairs")
-    frozen = dict(scheduled=selected, excluded=excluded, band=band, early_block=e.early_block, form=fr.form)
-    path = out / "roster.json"
-    if path.exists() and read_json(path) != frozen:
-        raise ValueError(f"Roster changed. Use a new run directory instead of replacing {path}")
-    if not path.exists():
-        write_json(path, frozen)
+def induction_sites(e, band):
+    if not band:
+        raise ValueError("calibration requires the published write band")
+    depths = list(e.induction_blocks)
+    if len(set(depths)) != len(depths) or any(type(l) is not int or not 0 <= l < min(band) for l in depths):
+        raise ValueError("Each zero-based date induction block must precede the first write band layer")
+    operator = e.induction_operator
+    sites = [{"operator": "date_token", "block": l} for l in depths] if operator != "complement" else []
+    if operator != "date_token":
+        sites.append({"operator": "complement", "block": min(band)})
+    return sites
 
 
-ARMS = {"sham": "reference", "explicit": "reference", "induced": "treatment", "repair": "treatment",
-        "repair~dose": "control"}
+COLUMNS = {"induction_block": int, "induction_operator": str, "margin_stratum": str, "pair": str}
 
 
-def _measure(model, q, p, e, B, weights, unit, info):
+def complement_vectors(h, alt, basis, seed):
+    """Match the random complement dose after casting back to the model dtype."""
+    raw = alt.float() - h.float()
+    B = basis.to(h.device)
+    delta = project(raw, B, "out")
+    target = float((add_vector(h, delta).float() - h.float()).norm())
+    rnd = seeded_gaussian(h.shape, seed).to(h.device)
+    direction = project(rnd, B, "out")
+    scale, _, result = calibrate(h, direction, target)
+    if scale is None or result.get("unmatched"):
+        return raw, None
+    return raw, rnd * scale
+
+
+def arms(model, q, u, e):
+    p, site, B = (u.data[k] for k in ("pair", "site", "basis"))
+    if missing := u.data["missing"]:
+        return [Arm("sham", role="reference", build=lambda *_: missing),
+                Arm("induced", build=lambda *_: missing)]
     b, s, donor = p["base"], p["source"], p["donor"]
-    date, R, band = _date(q, b, s), q.R(b), sorted(B)
-    ids = {x: q.ids(x) for x in (b, s)}
-    if (date != p["date_positions"] or [[ids[x][i] for i in date] for x in (b, s)] != p["date_token_ids"]
-            or not q.aligned(b, donor)):
-        raise ValueError(f"Prompt or donor layout changed for {unit.id}")
-    early, last = e.early_block, date[-1]
-    src, years = {}, {}
-
-    def take(sid, h):
-        src[sid] = h.detach().cpu()
-        return h
-
-    forward(model, [Row(prompt=ids[x], score=False,
-                        patches=patches({early: lambda h, x=x: take(x, h)}, [last])) for x in (b, s)],
-            prefix=last, batch=e.batch)
-    sham = set_state("sham", {early: src[b]}, [last], layer=str(early), span="time", source="self",
-                     source_unit=b, source_time=p["year"])
-    induced = set_state("induced", {early: src[s]}, [last], layer=str(early), span="time", source="alternate",
-                        source_unit=s, source_time=p["source_year"])
-    explicit = Arm("explicit", role="reference", build=lambda rec, m: ([], ()), prompt=ids[s],
-                   columns={"question": "source", "time": p["source_year"], "source_unit": s})
+    date, R, band = p["date_positions"], q.R(b), sorted(B)
+    block, is_out = site["block"], site["operator"] == "complement"
+    positions = R if is_out else [date[-1]]
+    src = capture(model, [q.ids(b), q.ids(s)], positions, layers=[block])[0].to(dtype_of(model))
+    columns = dict(layer=str(block), span="read" if is_out else "time")
+    alternate = dict(source="alternate", source_unit=s, source_time=p["source_year"])
+    backgrounds = []
+    if is_out:
+        raw, rnd = complement_vectors(src[0], src[1], B[block], seeded_int(e.dose_seed, u.id, block, digits=12))
+        def injury(name, v, **cols):
+            return add(name, {block: v}, positions, bases={block: B[block]}, part="out", **columns, **cols)
+        sham = injury("sham", torch.zeros_like(raw), source="self")
+        backgrounds.append((injury("induced", raw, **alternate), "repair"))
+        if rnd is not None:
+            backgrounds.append((injury("random_induced", rnd, source="random_complement"), "random_repair"))
+    else:
+        sham = set_state("sham", {block: src[0]}, positions, **columns, source="self")
+        backgrounds.append((set_state("induced", {block: src[1]}, positions, **columns, **alternate), "repair"))
 
     def observe(arm):
         def build(rec, m):
@@ -182,70 +165,105 @@ def _measure(model, q, p, e, B, weights, unit, info):
             def mean(layer, h):
                 means[layer] = h.float().mean(0).half().double().cpu().numpy()
                 return h
-            means = years[arm.name] = {}
+            means = u.data["decodes"][arm.name] = {}
             return ps + patches({l: lambda h, l=l: mean(l, h) for l in band}, R), es
         return replace(arm, build=build)
 
+    qids = list(u.candidates)
+    explicit = replace(NATIVE, name="explicit", role="reference", prompt=q.ids(s),
+                       candidates=dict(zip(qids, q.conts(s, qids), strict=True)),
+                       columns={"question": "source", "time": p["source_year"], "source_unit": s})
+    out = [NATIVE, observe(replace(sham, role="reference")), observe(explicit)]
     states = capture(model, [q.ids(donor)], q.R(donor), layers=band)[:, 0].half().float().cpu()
-    write = interchange("repair", B, dict(zip(band, states)), R, layer=",".join(map(str, band)), span="read",
-                        source="same_time", source_unit=donor, source_time=p["year"], frame=p["frame"])
-    arms = [observe(replace(sham, role="reference")), observe(explicit), observe(induced),
-            compose("repair", induced, write), compose("repair~dose", induced, matched(write, "dose", e.dose_seed),
-                                                      op="set_state+dose")]
-    qids = list(unit.labels.values()) + sorted(q.holders(b) - set(unit.labels.values()))
-    unit.prompt, unit.candidates = ids[b], dict(zip(qids, q.conts(b, qids)))
-    arms[1] = replace(arms[1], candidates=dict(zip(qids, q.conts(s, qids))))
-    engine = dict(native=False, max_new=e.max_new, stop_text=q.stop_text, batch=e.batch, score_chunk=None)
-    read = lambda u, tokens, done: q.read(b, tokens, done)
-    # Both questions have the same historical holders. Only the explicit row uses the source year for classification.
-    study = Study("calibration", lambda: [unit], lambda _: arms, read, engine=engine)
-    rows, scores = unit_rows(model, study, unit, info)
-    explicit_read = q.read(s, rows[1]["tokens"], rows[1]["done"])
-    rows[1].update(explicit_read)
-    if rows[0]["write_norm"] != 0:
-        raise ValueError(f"The sham changed the early state of {unit.id}")
-    for i, row in enumerate(rows):
-        if row["arm"] not in years:
-            continue
-        feats = frame_features(years[row["arm"]], B, band)
-        year = float(np.append(feats, 1) @ weights)
-        scores.append(dict(i=i, kind="decode", candidate="year", value=year))
-    if not all(np.isfinite(s["value"]) for s in scores):
-        raise FloatingPointError(f"Nonfinite score for {unit.id}")
-    return rows, scores
+    for induced, name in backgrounds:
+        write = interchange(name, B, dict(zip(band, states, strict=True)), R, layer=",".join(map(str, band)),
+                            span="read", source="same_time", source_unit=donor, source_time=p["year"],
+                            frame=p["frame"])
+        out += [observe(induced), compose(name, induced, write),
+                 compose(name + "~dose", induced, matched(write, "dose", e.dose_seed))]
+    return out
+
+
+def readout(ctx, u, arm, res):
+    p = u.data["pair"]
+    row = ctx.read(p["source" if arm.name == "explicit" else "base"], res.tokens, res.done)
+    if means := u.data["decodes"].get(arm.name):
+        basis = u.data["basis"]
+        feats = frame_features(means, basis, sorted(basis))
+        return row, [dict(kind="decode", candidate="year", value=float(np.append(feats, 1) @ u.data["weights"]))]
+    return row, []
+
+
+def units(ctx, e, maps, sites):
+    fr, q = ctx.frames, ctx.q
+    frozen = e.inputs.get("roster")
+    if frozen:
+        roster = read_json(frozen)
+        if (roster["band_zero_based"], roster["form"]) != (fr.sites["band"], fr.form):
+            raise ValueError("The frozen roster uses a different band or question form")
+        selected = [(p, p["margin_stratum"]) for p in roster["scheduled"]]
+        if len({p["pair_id"] for p, _ in selected}) != len(selected):
+            raise ValueError("Duplicate pair in the frozen roster")
+    else:
+        taxonomy = _taxonomy(fr, e.inputs.support)
+        selected = [(p, "primary") for p in select_pairs(taxonomy, e.margin_limit, e.roster_seed)]
+        if e.margin_screen is not None:
+            selected += [(p, "extended") for p in select_pairs(taxonomy, e.margin_screen, e.roster_seed,
+                                                              margin_min=e.margin_limit)]
+    pairs = []
+    for p, stratum in selected:
+        b, s = p["base"], p["source"]
+        w = ctx.row[b]
+        fid, basis, _ = ctx.frame("band", w["fold"])
+        weights = maps.get(fid, {}).get("weights", {}).get(str(w["inner"]))
+        date = _date(q, b, s)
+        if frozen:
+            compatible = (date == p["date_positions"] and date
+                          and [w["fold"], w["inner"]] == [p["fold"], p["inner"]]
+                          and p["gold"] in q.holders(b) and p["alternate"] in q.holders(s))
+            if not compatible or basis is None or weights is None:
+                raise ValueError(f'{p["pair_id"]}: frozen layout, folds, holders or decoder differ')
+        else:
+            compatible = (date and basis is not None and weights is not None
+                          and all(q.answer.question(q.rows[x]["text"]) == taxonomy[x]["prompt"] for x in (b, s)))
+        locked = p.get("donor") if frozen else None
+        if locked:
+            d = ctx.row[locked]
+            if (d["year"] != w["year"] or d["fold"] != w["fold"] or d["inner"] == w["inner"]
+                    or d["subject_id"] == w["subject_id"] or not q.aligned(b, locked)):
+                raise ValueError(f'{p["pair_id"]}: frozen donor no longer matches the prompt or fold')
+        order = ctx.donor_order(w, p["year"]) if compatible and not locked else []
+        pairs.append((p | {"frame": fid, "date_positions": date}, stratum, w, basis, weights, order))
+    if e.limit is not None:
+        pairs = [p for p in pairs if p[-1] or p[0].get("donor")][:e.limit]
+    donors = dict(ctx.qualified_donors((row[-1] for row in pairs), 1))
+    for i, (p, stratum, w, basis, weights, _) in enumerate(pairs):
+        p["donor"] = p.get("donor") or donors.get(i)
+        missing = None if p["donor"] else "no compatible donor, date layout or frame"
+        b = p["base"]
+        labels = {"gold": p["gold"], "alternate": p["alternate"]}
+        qids = list(labels.values()) + sorted(q.holders(b) - set(labels.values()))
+        candidates = dict(zip(qids, q.conts(b, qids), strict=True))
+        for site in sites:
+            op, block = site["operator"], site["block"]
+            uid = p["pair_id"] if len(sites) == 1 else f'{p["pair_id"]}|{op}@{block}'
+            yield Unit(uid, p["subject_id"], q.ids(b), candidates, labels,
+                       dict(history=p["history_id"], time=p["year"], form=fr.form, scenario="real",
+                            fold=w["fold"], split="eval", stratum=str(p["span"]), pair=p["pair_id"],
+                            margin_stratum=stratum, induction_operator=op, induction_block=block),
+                       dict(pair=p, site=site, basis=basis, weights=weights, decodes={}, missing=missing))
 
 
 def run(cfg, out):
-    e, info = cfg.study, run_info(cfg)
-    frozen = read_json(out / "roster.json")
-    model = load_model(cfg.model)
-    fr = su.FramesRun(e.inputs.frames_run, model)
-    if (frozen["band"], frozen["early_block"], frozen["form"]) != (fr.sites["band"], e.early_block, fr.form):
-        raise ValueError("The configured sites or form differ from the frozen roster")
+    e = cfg.study
+    fr = su.FramesRun(e.inputs.frames_run, load_model(cfg.model))
+    ctx = Context(cfg, frames=fr)
+    sites = induction_sites(e, fr.sites["band"])
     maps = _band_maps(fr, e.inputs.decoder)
-    rows, scores = [], []
-    scheduled = frozen["scheduled"]
-    if e.limit is not None:
-        scheduled = [p for p in scheduled if all(p["checks"].values())][:e.limit]
-    for p in scheduled:
-        unit = Unit(p["pair_id"], p["subject_id"], [], labels={"gold": p["gold"], "alternate": p["alternate"]},
-                    columns=dict(history=p["history_id"], time=p["year"], form=fr.form, scenario="real",
-                                 fold=p["fold"], split="eval", stratum=str(p["span"])))
-        failed = ", ".join(k for k, ok in p["checks"].items() if not ok)
-        if failed:
-            recs = [{**info, **unit.columns, "unit": unit.id, "subject": unit.subject, "labels": unit.labels,
-                     "question": "base", "arm": a, "role": role, "missing": failed} for a, role in ARMS.items()]
-            vals = []
-        else:
-            B = fr.bases("band", 1 - p["fold"])
-            weights = maps[p["frame"]]["weights"][str(p["inner"])]
-            recs, vals = _measure(model, fr.questions, p, e, B, weights, unit, info)
-        for rec in recs:
-            rec["row"] = len(rows)
-            rows.append(rec)
-        scores.extend({**{k: v for k, v in sc.items() if k != "i"}, "row": recs[sc["i"]]["row"]} for sc in vals)
-    table.write(out / "rows.jsonl", rows, "rows")
-    table.write(out / "scores.jsonl", scores, "scores")
+    engine = dict(native=False, max_new=e.max_new, stop_text=fr.questions.stop_text, batch=e.batch, score_chunk=None, prefix=0)
+    study = Study(e.name, lambda: units(ctx, e, maps, sites), lambda u: arms(fr.model, fr.questions, u, e),
+                  ctx.read, COLUMNS, engine, read_arm=lambda u, a, r: readout(ctx, u, a, r))
+    run_study(fr.model, study, out, run_info(cfg))
 
 
 def transform(rows, scores, cfg):
@@ -261,16 +279,40 @@ def transform(rows, scores, cfg):
     valid = rows["missing"].isna()
     gold = valid & rows["identity"].eq(labelled(rows, "gold"))
     wrong = valid & rows["identity"].eq(labelled(rows, "alternate"))
-    induction = at("sham", gold).eq(True) & at("induced", wrong).eq(True)
-    mode_ok = rows["missing"].ne("mode_violation")
+    mode_ok = valid | rows["missing"].eq("technical")
     match = (rows["match_error"].le(TOLERANCE) |
              (rows["write_target"].eq(0) & rows["write_norm"].eq(0)))
-    paired = induction & at("repair~dose", match & mode_ok).eq(True) & at("repair", mode_ok).eq(True)
+    sham_correct = at("sham", gold).eq(True)
+
+    def paired_induction(induced, repair):
+        induction = sham_correct & at(induced, wrong).eq(True)
+        dose = repair + "~dose"
+        paired = induction & at(dose, match & mode_ok).eq(True) & at(repair, mode_ok).eq(True)
+        return induction, paired, gold & ~at(dose, gold).eq(True)
+
+    induction, paired, repair_only = paired_induction("induced", "repair")
+    random_induction, random_paired, random_repair_only = paired_induction("random_induced", "random_repair")
     year = decoded(rows, scores)
     sham = at("sham", year)
-    shift = np.sign(at("explicit", year) - sham) * (at("induced", year) - sham)
+    if rows["induction_operator"].notna().any():
+        sign = np.sign(at("explicit", rows["time"]) - at("sham", rows["time"]))
+    else:
+        sign = np.sign(at("explicit", year) - sham)
+    shift = sign * (at("induced", year) - sham)
+    complete = at("induced", rows["tokens"].notna()).eq(True)
+    random_shift = sign * (at("random_induced", year) - sham)
+    explicit_shift = sign * (at("explicit", year) - sham)
     return rows.assign(scheduled=1, induction=induction, paired=paired, repair_gold=gold,
-                       repair_only=gold & ~at("repair~dose", gold).eq(True), decoded_shift=shift), scores
+                       repair_only=repair_only, decoded_shift=shift,
+                       completed=complete, induction_yield=induction.where(complete),
+                       matched_count=paired, random_induction=random_induction, random_paired=random_paired,
+                       random_repair_only=random_repair_only,
+                       random_decoded_shift=random_shift, explicit_decoded_shift=explicit_shift), scores
+
+
+@where
+def primary_margin(rows):
+    return rows["margin_stratum"].isna() | rows["margin_stratum"].eq("primary")
 
 
 @where
@@ -283,5 +325,10 @@ def matched_induction(rows):
     return rows["paired"]
 
 
-STAGES = {"roster": roster, "run": run}
+@where
+def random_matched_induction(rows):
+    return rows["random_paired"]
+
+
+STAGES = {"run": run}
 TRANSFORM = transform

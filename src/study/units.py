@@ -9,9 +9,9 @@ import numpy as np
 import pandas as pd
 import torch
 
-from src.core.known import Known, PLANNING_RELATIONS
+from src.core.known import Known, PLANNING_RELATIONS, applicability
 from src.study import plans
-from src.utils.formats import read_json, read_jsonl
+from src.utils.formats import iter_jsonl, read_json, read_jsonl
 from src.utils.hashing import seeded_key
 
 
@@ -131,6 +131,95 @@ def known(materials, labels, *, template="P1", subjects=None) -> Known:
     return Known(t.astype(object).where(t.notna(), None))
 
 
+DATED_TEMPLATES = {"year_last": "P1", "year_first": "P0"}
+DATED_FORMS = {t: f for f, t in DATED_TEMPLATES.items()}
+
+
+def final_dated_answers(path, model):
+    """Native dated rows from the final resolver, keyed by form and semantic state."""
+    from src.data.excluded_subjects import EXCLUDED_SUBJECTS
+    from src.reanalysis.answer_inputs import answer_class
+
+    out = {t: {} for t in DATED_FORMS}
+    for r in iter_jsonl(path):
+        form = r.get("form")
+        if (form not in DATED_TEMPLATES or r.get("model") != model or r.get("role") != "native"
+                or r.get("study") != "answers" or r.get("state_kind", "annual") != "annual"
+                or r.get("excluded") or r["subject"] in EXCLUDED_SUBJECTS):
+            continue
+        sid = r.get("state") or f'{r["history"]}:{r["time"]}'
+        bank = out[DATED_TEMPLATES[form]]
+        if sid in bank:
+            raise ValueError(f"duplicate final dated answer: {sid}, {form}")
+        bank[sid] = {"state_id": sid, "year": r["time"], "history_id": r["history"], "subject_id": r["subject"],
+                     "valid_ids": sorted(applicability(r)), "uncertain_ids": r.get("primary_uncertain")
+                     or (r.get("labels") or {}).get("uncertain") or r.get("uncertain") or [],
+                     "native_ids": r.get("endorsed", r.get("identities")) or [],
+                     "category": answer_class(r, "primary"), "prompt": r.get("prompt"),
+                     "missing": r.get("missing") or r.get("technical") or r.get("done") is False}
+    return out
+
+
+def final_correct(r):
+    return not r["missing"] and r["category"] == "correct" and len(r["valid_ids"]) == 1 and r["native_ids"] == r["valid_ids"]
+
+
+class FinalReadout:
+    """Resolve checkpoint outputs against the same primary applicability as the archived answers."""
+
+    def __init__(self, path, caches):
+        from src.core.answer.classify import MentionParser
+        from src.core.answer.resolve import Resolver, load_names
+        from src.data.history import identity_names, memberships, read_support
+
+        self.support = read_support(path)
+        self.members = memberships(self.support)
+        names = load_names(self.members, caches, fallback=identity_names(self.support))
+        self.parser, self.resolver = MentionParser(names), Resolver(names)
+
+    def __call__(self, q, archive, sid, tokens, done, *, line_only=False):
+        from src.core.answer.classify import classify_conflict, score_answer
+        from src.core.answer.parse import extract_answer
+
+        text = q.answer_text(tokens) if line_only else q.model.answer_text(tokens)
+        forbidden = bool(set(tokens) & set(q.model.forbidden_generated_ids))
+        row, labels = q.rows[sid], archive.get(sid)
+        history = self.support[row["history_id"]]
+        app = history.applicability(row["year"]) if labels is None else {
+            "applicable_ids": labels["valid_ids"], "uncertain_ids": labels["uncertain_ids"],
+            "evaluable": bool(labels["valid_ids"])}
+        scored = score_answer(text, dictionary=q.dictionary, holders=history.holders, resolver=self.resolver,
+                              applicability=app, truncated=not done, technical_missing=forbidden,
+                              subject=row.get("subject_surface"), answer_format=q.answer.name)
+        plain = extract_answer(text, q.answer.name) if q.answer.name == "answer_tag" else text
+        cl = classify_conflict({**row, "applicability": app},
+                               {**scored, "raw_text": plain, "truncated": not done, "technical_missing": forbidden},
+                               self.parser, history, self.members)
+        ids, category = cl["endorsed_ids"], cl["presentation_class"]
+        return {"text": cl["raw_text"], "done": done, "missing": "mode_violation" if forbidden else "technical" if cl["technical"] else None,
+                "identity": ids[0] if len(ids) == 1 else None, "identities": ids, "answer_form": cl["completion"],
+                "relation": PLANNING_RELATIONS.get(category, category), "category": category}
+
+
+def replay_answers(q, sids, read, *, max_new, batch):
+    """Replay the same unpatched engine used to emit native rows, once per prompt."""
+    from src.interventions import Row, run
+
+    groups, out = defaultdict(list), {}
+    for sid in sorted(set(sids)):
+        groups[len(q.ids(sid))].append(sid)
+    for xs in groups.values():
+        outputs = run(q.model, [Row(prompt=q.ids(s), score=False) for s in xs], max_new=max_new,
+                      stop_ids=q.model.stop_token_ids, stop_text=q.stop_text, batch=batch, prefix=0)
+        for sid, gen in zip(xs, outputs, strict=True):
+            out[sid] = {**read(sid, gen.tokens, gen.done), "tokens": list(gen.tokens)}
+    return out
+
+
+def replay_matches(answer, category, ids):
+    return answer["done"] and not answer["missing"] and answer["category"] == category and answer["identities"] == ids
+
+
 def k_folds(units, key, k, tag="fold") -> dict:
     """Assign sorted units round-robin, using a seeded hash order when key is given."""
     parts = (key,) if tag is None else (key, tag)
@@ -168,16 +257,24 @@ class FramesRun:
     """Saved interchange config, states and frame bases shared by downstream studies."""
 
     def __init__(self, path, model=None):
-        self.run, self.model = Path(path), model
+        self.run, self.model = Path(path).resolve(), model
         cfg = self.config = frames_config(self.run)
-        self.materials, self.labels = list(cfg["inputs"]["materials"]), cfg["inputs"]["labels"]
-        self.caches = list(cfg["name_caches"])
+        self.materials = [self.run / p for p in cfg["inputs"]["materials"]]
+        self.labels = self.run / cfg["inputs"]["labels"]
+        self.caches = [self.run / p for p in cfg["name_caches"]]
         self.key, self.seed = cfg["pairs"]["key"], int(cfg["fit"]["seed"])
         self.form = cfg.get("form", "year_last")
         self.sites = {k: v if isinstance(v, list) else [v] for k, v in cfg["sites"].items()}
         self.known = known(self.materials, self.labels)
-        self.fold = subject_folds(self.known.table["subject"], self.key, partition=cfg["pairs"].get("partition"))
-        self.inner = inner_folds(self.fold, self.key)
+        pairs = cfg["pairs"]
+        if assignments := pairs.get("assignments"):
+            self.fold, self.inner = (read_json(self.run / assignments)[k] for k in ("fold", "inner"))
+            if not set(self.known.table["subject"]) <= self.fold.keys() & self.inner.keys():
+                raise ValueError(f"{self.run}: saved fold assignments do not cover the planning rows")
+        else:
+            partition = self.run / pairs["partition"] if pairs.get("partition") else None
+            self.fold = subject_folds(self.known.table["subject"], self.key, partition=partition)
+            self.inner = inner_folds(self.fold, self.key)
 
     @cached_property
     def questions(self) -> Questions:

@@ -262,15 +262,11 @@ def answer_view(row):
             "mode_violation": row.get("missing") == "mode_violation", "collision": row.get("missing") == "collision"}
 
 
-def scan_arms(u, qs, states, model, peers, frames, band, valid, prefill, orth, key, donor_key):
+def scan_arms(u, qs, states, model, donors, frames, band, prefill, orth, key):
     h, f, writes = u.data, u.columns["form"], {}
     sid, q = u.id, qs[f]
     fold = 1 - u.columns["fold"]
     B = frames.bases("band", fold)
-
-    def donors(form, year):
-        return sorted((d for d in peers(sid, year) if valid(form, sid, d)),
-                      key=lambda d: seeded_key(donor_key, "W2", sid, d))
 
     for s in (s for s in h["arms"] if s["form"] == f):
         name, family, y, source = s["name"], s["family"], s["year"], s.get("source_form", f)
@@ -297,14 +293,15 @@ def scan_arms(u, qs, states, model, peers, frames, band, valid, prefill, orth, k
                 maps = {l: partial(layer_dose, seed=seed(l), basis=orth(fold, l)) for l in band}
         else:
             if family == "xmatch":
-                candidates = [d for d in peers(sid, y) if all(valid(g, sid, d) and
-                              len(qs[g].pos(sid).year) == len(qs[g].pos(d).year) for g in FORMS)]
+                common = set.intersection(*(set(donors(g, sid, y)) for g in FORMS))
+                candidates = [d for d in common
+                              if all(len(qs[g].pos(sid).year) == len(qs[g].pos(d).year) for g in FORMS)]
                 old = h["donors"].get(y)
                 donor = old if old in candidates else min(
                     candidates, key=lambda d: seeded_key(PLAN_SEED, key, "tys-xmatch", sid, y, d), default=None)
             else:
                 slot = int(s.get("slot") == "b")
-                donor = next(iter(donors(source, y)[slot:]), None)
+                donor = next(iter(donors(source, sid, y)[slot:]), None)
             if donor is None:
                 missing = "no eligible donor"
             elif not q.aligned(sid, donor, qs[source]):
@@ -340,32 +337,29 @@ def run_scan(cfg: DictConfig, out: Path, year_scan) -> list[dict]:
     e = cfg.study
     model = load_model(cfg.model)
     frames = su.FramesRun(e.inputs.frames_run, model)
+    from src.studies.time_write import Context
     band = list(e.get("frame_band") or frames.sites["band"])
+    archive = su.final_dated_answers(e.inputs.get("final_answers") or e.inputs.known, cfg.model.name)
     qs = {f: su.Questions(model, frames.materials, template=f, read="after_subject",
                           name_caches=list(e.name_caches)) for f in FORMS}
-    row_by_id, by_history, correct_by_year = {}, defaultdict(dict), defaultdict(list)
+    contexts = {f: Context(cfg, frames=frames, template=f, answers=archive, questions=q) for f, q in qs.items()}
+    row_by_id, by_history = {}, defaultdict(dict)
     for r in frames.known.table.itertuples():
         by_history[r.history][int(r.time)] = r.holder
         row_by_id[r.id] = {"state_id": r.id, "subject_id": r.subject, "history_id": r.history, "year": int(r.time),
                            "fold": frames.fold[r.subject], "inner": frames.inner[r.subject], "gold_id": r.holder,
                            "relation": r.relation}
-        if r.relation == "asked" and r.holder:
-            correct_by_year[int(r.time)].append(r.id)
     pairs = pairs_from_known(su.read_rows(e.inputs.known))
     hosts = build_hosts(e.plan_key, year_scan, row_by_id, by_history, pairs,
                         OmegaConf.to_container(e.schedule, resolve=True), e.get("limit"))
 
-    @cache
-    def peers(sid, y):
-        r = row_by_id[sid]
-        return [d for d in correct_by_year.get(y, []) if row_by_id[d]["fold"] == r["fold"]
-                and row_by_id[d]["inner"] != r["inner"] and row_by_id[d]["subject_id"] != r["subject_id"]]
-
-    states = {}
+    states, donor_ids = {}, {}
     for f, q in qs.items():
-        needed = {d for h in hosts for y in h["scan"]["years"] for d in peers(h["state_id"], y)
-                  if q.aligned(h["state_id"], d)}
-        needed.update(h["state_id"] for h in hosts)
+        ctx = contexts[f]
+        needed = {d for h in hosts for y in h["scan"]["years"]
+                  for d in ctx.donor_order(row_by_id[h["state_id"]], y, order_key=e.donor_key)}
+        donor_ids[f] = set(ctx.qualified(needed))
+        needed = donor_ids[f] | {h["state_id"] for h in hosts}
         states[f] = su.States.capture(model, q, sorted(needed), band, out / f / "states", batch=int(e.batch))
 
     def units():
@@ -387,11 +381,12 @@ def run_scan(cfg: DictConfig, out: Path, year_scan) -> list[dict]:
         return {l: dict(zip(pos, acts)) for l, acts in enumerate(
             capture(model, [q.ids(sid)], pos)[:, 0].to(dtype_of(model)).cpu())}
 
-    def valid(f, sid, donor):
-        return states[f].has(donor) and qs[f].aligned(sid, donor)
+    @cache
+    def donors(f, sid, y):
+        return [d for d in contexts[f].donor_order(row_by_id[sid], y, order_key=e.donor_key) if d in donor_ids[f]]
 
     def arms(u):
-        return scan_arms(u, qs, states, model, peers, frames, band, valid, prefill, orth, e.plan_key, e.donor_key)
+        return scan_arms(u, qs, states, model, donors, frames, band, prefill, orth, e.plan_key)
 
     def read(u, tokens, done):
         return qs[u.columns["form"]].read(u.id, tokens, done, extra=u.labels.values())

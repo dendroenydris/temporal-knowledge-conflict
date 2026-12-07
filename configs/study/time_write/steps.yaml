@@ -3,15 +3,12 @@
 # asked time and at the mid of the gold tenure, each with an in-frame random direction and the random-frame dose at
 # its actual write; the beyond-away write into the tenure of the next other holder h3 on the side away from T_w;
 # the out-of-frame part of the mid-tenure prototype difference (mid_complement).
-module: src.studies.time_write
+defaults:
+  - /study/time_write/_defaults@_here_
+  - _self_
+
 name: steps
-stages: [run, estimate]
-inputs:
-  frames_run: ${study_run:time_frame/interchange,${model.name}}   # a time_frame interchange run
-  rows: null
-form: year_last
 hosts: [wrong_period_known]
-limit: null
 written:
   toward1: {sites: [star, band], slots: [a], controls: {in_frame: [104], dose: [104]}}
   away1: {sites: [star, band], slots: [a], controls: {in_frame: [104], dose: [104]}}
@@ -22,8 +19,6 @@ written:
   mid: {sites: [star, band], slots: [a], controls: {in_frame: [104], dose: [104]}}
   beyond: {sites: [star, band], slots: [a], controls: {in_frame: [104], dose: [104]}}
   mid_complement: {sites: [star], controls: {in_frame: [104], dose: [104]}}
-B: 10000
-seed: 20261114
 estimands:
   - {name: wrong_time_minus_in_frame, value: hit:gold, statistic: difference, by: [arm],
      arm: {arm: [wrong_period_time@star, wrong_period_time@band]}, against: control:in_frame}

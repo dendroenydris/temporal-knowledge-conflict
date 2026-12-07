@@ -651,9 +651,14 @@ def estimate(rows: pd.DataFrame, scores: pd.DataFrame | None, estimands, *, B: i
             out += o
             units += u
             continue
-        arm_rows = select(r, e.arm[0] if isinstance(e.arm, list) else e.arm)
-        cells = (sorted((dict(zip(e.by, k)) for k in set(map(tuple, arm_rows[list(e.by)].dropna().to_numpy().tolist()))),
-                        key=lambda c: [str(c[k]) for k in e.by]) if e.by else [{}])
+        cells = [{}]
+        if e.by:
+            arms = e.arm if isinstance(e.arm, list) else [e.arm]
+            if e.statistic in {"did", "ratio", "unit_difference", "two_group_difference", "detectable"}:
+                # The first component defines the cells of a paired contrast or ratio.
+                arms = arms[:1]
+            keys = {tuple(k) for a in arms for k in select(r, a)[list(e.by)].dropna().to_numpy().tolist()}
+            cells = [dict(zip(e.by, k)) for k in sorted(keys, key=lambda k: [str(v) for v in k])]
         for cell in cells:
             sd_ = _seed(seed, e.seed_name or e.name, sorted(cell.items()), (run or {}).get("model"))
             est, lo, hi, n_u, n_r, n_miss, u = STATISTICS[e.statistic](r, scores, e, cell, B, sd_)

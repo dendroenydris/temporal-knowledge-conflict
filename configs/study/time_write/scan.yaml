@@ -3,23 +3,20 @@
 # band frame written to every history year of a window c +- 6 around the asked time c (one donor per year; a second
 # donor at c +- 2), with the dose and a width-matched random frame at control points. The holder named at each year is
 # the map.
-module: src.studies.time_write
+defaults:
+  - /study/time_write/_defaults@_here_
+  - _self_
+
 name: scan
-stages: [run, estimate]
 inputs:
-  frames_run: ${study_run:time_frame/interchange,${model.name}}   # a time_frame interchange run
-  rows: null
-form: year_last
+  hosts: null  # optional JSONL of archived-correct state IDs, one row per selected tenure
 hosts: [wrong_period_known, matched_correct, not_elicited_one]
-limit: null
 target_rule: incumbent
 prediction_folds: {key: 20261023, model: llama3, folds: 5}
 written:
   window: {sites: [band], k: 6, second: [-2, 2],
            controls: {dose: {wrong_period_known: [0, -2, 2, -3, 3], matched_correct: [0, -2, 2, -3, 3], not_elicited_one: [0, -2, 2]},
                       width: {wrong_period_known: [-2, 2], matched_correct: [-2, 2]}}}
-B: 10000
-seed: 20261114
 estimands:
   # the map boundary inside the gold tenure (Delta > 0) and the asked time past it, wrong-period
   # hosts and matched correct hosts against their wrong-period rows

@@ -44,10 +44,9 @@ def conditions(panel) -> list[dict]:
 # ---------------- hosts and frame data ----------------
 
 def hosts_of(K, fold, inner, scan_rows, scan_scores):
-    """(hosts, reference rows): the hosts of the scan's native rows, the native-correct rows with a gold holder."""
+    """Hosts of the scan's native rows."""
     pair = {r.id: {"state_id": r.id, "subject_id": r.subject, "year": int(r.time), "fold": fold[r.subject],
                    "inner": inner[r.subject], "gold_id": r.holder, "relation": r.relation} for r in K.table.itertuples()}
-    reference = [r for r in pair.values() if r["relation"] == "asked" and r["gold_id"]]
     score = table.score_bank(scan_scores)
     hosts = []
     for r in scan_rows:
@@ -59,7 +58,7 @@ def hosts_of(K, fold, inner, scan_rows, scan_scores):
         hosts.append({**base, "gold": lab.get("gold") or base["gold_id"], "w": lab.get("wp"),
                       "panel": PANEL_OF[r["host_kind"]], "native": gen, "native_scores": score.get(r["row"], {})})
     hosts.sort(key=lambda h: (PANELS.index(h["panel"]), h["subject_id"], h["state_id"]))
-    return hosts, reference
+    return hosts
 
 
 def sources(reference, host, tokens) -> dict:
@@ -109,9 +108,11 @@ def project(hosts, reference, states, frames, layers, device):
     {state_id: {alpha: drift}} (sets frame_missing on hosts without the frames or the reference)."""
     pos = {r["state_id"]: i for i, r in enumerate(reference)}
     data, drift = defaultdict(dict), {}
-    for site in SITES:
+    for site in layers:
         for fold in (0, 1):
             mine = [h for h in hosts if h["fold"] == fold]
+            if not mine:
+                continue
             bases = frames(site, 1 - fold) if any(r["fold"] == 1 - fold for r in reference) else None
             if bases is None:
                 for h in mine:
@@ -166,9 +167,9 @@ def gain_map(spec, data, means, layer, state_id, columns, drifts, target):
     return op
 
 
-def gain_arms(u, data, q):
+def gain_arms(u, data, q, specs=None):
     h, writes = u.data, {}
-    for spec in conditions(h["panel"]):
+    for spec in conditions(h["panel"]) if specs is None else specs:
         family, site = spec["family"], spec["site"]
         need = {"Mean": ("Mean",), "WrongMean": ("Mean", "WrongMean"), "PoolMean": ("Mean", "PoolMean")}.get(family, ())
         empty = sorted(n for n in need if not h["sources"][n])
@@ -192,18 +193,26 @@ def gain_unit(q, h):
 
 
 def run(cfg: DictConfig, out: Path) -> None:
-    from src.models import load_model
     e = cfg.study
     layers = {k: (list(v) if isinstance(v, (list, tuple)) else [int(v)]) for k, v in OmegaConf.to_container(e.sites).items()}
-    model = load_model(cfg.model)
-    frames = su.FramesRun(e.inputs.frames_run, model)
-    q, scan = frames.questions, Path(e.inputs.scan_rows)
-    hosts, reference = hosts_of(frames.known, frames.fold, frames.inner, su.read_rows(scan),
+    from src.studies.time_write import Context
+    ctx = Context(cfg)
+    model, frames = ctx.model, ctx.frames
+    q, scan = ctx.q, Path(e.inputs.scan_rows)
+    hosts = hosts_of(frames.known, frames.fold, frames.inner, su.read_rows(scan),
                                table.read(scan.with_name("scores.jsonl"), "scores"))
     tokens = lambda sid: tuple(q.ids(sid)[p] for p in q.R(sid))
     if e.get("limit"):
         keep = set(first_unit(hosts))
         hosts = [h for h in hosts if h["state_id"] in keep]
+    ctx.replay_of(set(ctx.final_correct) | {h["state_id"] for h in hosts})
+    reference = [dict(ctx.row[s], gold_id=ctx.row[s]["gold"]) for s in ctx.qualified(sorted(ctx.final_correct))]
+    for h in hosts:
+        s = h["state_id"]
+        ids = [h["gold"] if h["panel"] == "correct" else h["w"]]
+        category = "correct" if h["panel"] == "correct" else "wrong_period"
+        if not su.replay_matches(ctx.replay[s], category, ids):
+            h["frame_missing"] = "host replay differs from archived answer"
     if reference:   # one read span: the most common among the reference rows
         tok = Counter(tokens(r["state_id"]) for r in reference).most_common(1)[0][0]
         reference = [r for r in reference if tokens(r["state_id"]) == tok]
@@ -225,7 +234,7 @@ def run(cfg: DictConfig, out: Path) -> None:
     units = [gain_unit(q, h) for h in hosts]
 
     def read(u, tokens, done):
-        result = q.read(u.id, tokens, done, extra=u.labels.values())
+        result = ctx.read(u.id, tokens, done)
         row = {"text": result.get("text"), "done": done, "identity": result.get("identity") if done else None}
         if result.get("missing"):
             row.update(own_time=False, missing="unavailable generation")

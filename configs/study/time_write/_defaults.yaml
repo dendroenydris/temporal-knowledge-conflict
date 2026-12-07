@@ -1,0 +1,10 @@
+module: src.studies.time_write
+stages: [run, estimate]
+inputs:
+  frames_run: ${study_run:time_frame/interchange,${model.name}}
+  final_answers: null  # final resolved rows, when separate from the native answer collection
+  rows: null           # estimate: rows of another run (default: this run's)
+form: year_last
+limit: null
+B: 10000
+seed: 20261114

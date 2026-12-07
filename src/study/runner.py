@@ -16,9 +16,10 @@ from src.interventions import Row, run as engine_run
 from src.methods import controls as low
 from src.methods.controls import MEASURED, joint
 from src.study.arms import NATIVE, Arm
+from src.utils.formats import read_json, read_jsonl, write_jsonl
 
 ATTEMPTS = 6
-RESUME = ("unit", "form", "adapter", "block")   # a unit is run once per form and adapter
+RESUME = ("unit", "form", "adapter", "block", "shard")   # a unit is run once per form and adapter
 
 
 @dataclass
@@ -40,6 +41,7 @@ class Study:
     read: Callable[[Unit, list[int], bool], dict]     # -> text, identity, answer_form, relation, missing
     columns: dict = field(default_factory=dict)       # extra typed row columns
     engine: dict = field(default_factory=dict)        # max_new, stop_ids, stop_text, batch, first_divergent, score_chunk
+    read_arm: Callable | None = None  # optional arm-specific answer and additional scores
 
 
 def run_study(model, study: Study, out: Path, run: dict) -> None:
@@ -54,8 +56,13 @@ def run_study(model, study: Study, out: Path, run: dict) -> None:
         recs, scores = unit_rows(model, study, u, run)
         for r in recs:
             r["row"], next_row = next_row, next_row + 1
+            if shard := run.get("shard"):
+                r["row_key"] = f'{run["model"]}/{run["config"]}/{shard}/{r["row"]}'
         for s in scores:
-            s["row"] = recs[s.pop("i")]["row"]
+            row = recs[s.pop("i")]
+            s["row"] = row["row"]
+            if "row_key" in row:
+                s["row_key"] = row["row_key"]
         table.append_unit(rows_path, scores_path, recs, scores, study.columns)
 
 
@@ -72,7 +79,7 @@ def _call(model, study, u, built, *, probe=False):
         idx = [i for i, r in enumerate(rows) if len(r.prompt) == n]
         year = next((rows[i].heads["year"] for i in idx if rows[i].heads), None)
         res = engine_run(model, [rows[i] for i in idx], max_new=e.get("max_new", 24), head_year=year,
-                         stop_ids=e.get("stop_ids", model.stop_token_ids), stop_text=e.get("stop_text"), prefix=None,
+                         stop_ids=e.get("stop_ids", model.stop_token_ids), stop_text=e.get("stop_text"), prefix=e.get("prefix"),
                          batch=e.get("batch", 64), token_logprobs=bool(e.get("first_divergent")),
                          **({"score_chunk": e["score_chunk"]} if "score_chunk" in e else {}))
         for i, r in zip(idx, res):
@@ -129,7 +136,9 @@ def unit_rows(model, study: Study, u: Unit, run: dict) -> tuple[list[dict], list
         if res is None:
             row["missing"] = missing.get(key(a), "not run")
         else:
-            row.update({"tokens": list(res.tokens), **study.read(u, res.tokens, res.done)})
+            answer, extra = (study.read_arm(u, a, res) if study.read_arm else (study.read(u, res.tokens, res.done), []))
+            row.update({"tokens": list(res.tokens), **answer})
+            scores.extend(dict(i=len(recs), **s) for s in extra)
             cands = a.candidates if a.candidates is not None else u.candidates
             roles = lambda c: "|".join(r for r, x in u.labels.items() if x == c) or None
             scores += [{"i": len(recs), "kind": "full", "candidate": c, "value": float(v), "roles": roles(c)}
@@ -191,10 +200,50 @@ def run_info(cfg) -> dict:
     return {"study": study, "config": cfg.study.name, "model": cfg.model.name}
 
 
+def join_shards(shards, out: Path) -> None:
+    """Materialize completed, subject-disjoint runs with globally unique numeric row IDs."""
+    rows, scores, roster = [], [], []
+    row_ids, subjects = {}, set()
+    paths = [Path(p).resolve() for p in shards]
+    if len(set(paths)) != len(paths) or out.resolve() in paths:
+        raise ValueError("shard directories must be distinct from each other and the output")
+    for path in paths:
+        runs = read_json(path / "manifest.json")["runs"]
+        finished = [r for r in runs if r.get("finished") and "run" in r["stages"]]
+        if not finished or (path / "rows.pending").exists():
+            raise ValueError(f"incomplete run shard: {path}")
+        records = read_jsonl(path / "rows.jsonl")
+        shard_roster = read_jsonl(path / "roster.jsonl")
+        current = {r["subject"] for r in records} | {r["subject_id"] for r in shard_roster}
+        if current & subjects:
+            raise ValueError(f"subjects overlap across shards: {path}")
+        subjects.update(current)
+        first = len(rows)
+        for r in records:
+            key = r.get("row_key")
+            if not key or key in row_ids:
+                raise ValueError(f"missing or duplicate row_key in {path}: {key}")
+            row_ids[key] = r["row"] = len(rows)
+            rows.append(r)
+        for s in read_jsonl(path / "scores.jsonl"):
+            i = row_ids.get(s.get("row_key"), -1)
+            if i < first:
+                raise ValueError(f"orphan score in {path}: {s.get('row_key')}")
+            scores.append({**s, "row": i})
+        roster.extend(shard_roster)
+    write_jsonl(out / "rows.jsonl", rows)
+    write_jsonl(out / "scores.jsonl", scores)
+    write_jsonl(out / "roster.jsonl", roster)
+
+
 def estimate(cfg, out: Path, module=None) -> None:
     """The config's estimands on its rows (`inputs.rows`, else this run's; `inputs.scores`, else those beside them); the
     module may define COLUMNS (row types), TRANSFORM(rows, scores, cfg) -> (rows, scores) and AFTER(est, cfg, out)."""
     e = cfg.study
+    if shards := e.inputs.get("shards"):
+        if not OmegaConf.is_list(shards) or e.inputs.get("rows") or e.inputs.get("scores"):
+            raise ValueError("study.inputs.shards must be a list and replaces inputs.rows and inputs.scores")
+        join_shards(shards, Path(out))
     for key in ("rows", "scores"):
         source = e.inputs.get(key)
         if source and not Path(source).is_file():

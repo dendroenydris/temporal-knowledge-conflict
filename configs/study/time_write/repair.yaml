@@ -4,17 +4,12 @@
 # the donor's time difference h(T) - h(T_w) on the write span added to the native states (route difference), against
 # a seeded Gaussian of its per-position norm; units whose native answer is the wrong-period holder. Band mean
 # per unit.
-module: src.studies.time_write
+defaults:
+  - /study/time_write/_defaults@_here_
+  - _self_
+
 name: repair
-stages: [run, estimate]
-inputs:
-  frames_run: ${study_run:time_frame/interchange,${model.name}}   # a time_frame interchange run (labels, materials)
-  rows: null
-form: year_last
 repair: {route: component, sites: "${model.name}", seed: 104}
-limit: null
-B: 10000
-seed: 20261114
 estimands:
   # hit gold, repair minus the norm-matched Gaussian, band mean
   - {name: repair_minus_norm, value: hit:gold, statistic: difference, where: native_wrong_period, unit: unit,
