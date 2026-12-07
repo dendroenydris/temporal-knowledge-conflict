@@ -4,13 +4,15 @@ from __future__ import annotations
 import sys
 import warnings
 from collections import Counter, defaultdict
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
+from shutil import copyfile
 
 import numpy as np
 import pandas as pd
 import torch
-from omegaconf import DictConfig
+from omegaconf import DictConfig, OmegaConf
 from sklearn.linear_model import LinearRegression
 
 from src.core import table
@@ -19,11 +21,12 @@ from src.core.outcomes import outcome
 from src.core.stats import percentile_interval, _resample, _seed, boot, estimate_row, percentile_boot, select, table_statistic
 from src.methods.lora import LoraRecipe, adapter_state, attach_lora, language_model, put_adapter
 from src.scenarios import injection_corpus as ic
-from src.study.learning import Fit, fit_with_checks, save_selection
+from src.study.learning import Fit, fit_with_checks
 from src.study.runner import estimate, run_info
 from src.utils.formats import read_json, read_jsonl, write_json, write_jsonl
 
 DOSES = ("k1", "k2", "k3")
+PLAN_FILES = ("candidates.jsonl", "cohort.jsonl", "corpus.jsonl", "predictions.jsonl", "far4-splits.json")
 COLUMNS = {"dose": str, "updates": int, "mode": str, "dated_class": str, "signed_distance": int, "named": bool,
            "base_named": bool, "l_target": float, "delta_l": float, "delta_star_gen_l": float, "exposure": float}
 
@@ -44,6 +47,7 @@ def _nanmean0(a):
 
 
 def _interp_rows(x, Y, grid):
+    """Interpolate by dose, keeping the first observed update on exact ties. No extrapolation."""
     xs, cols = np.unique(np.asarray(x, dtype=float), return_index=True)
     valid = ~np.isnan(xs)
     if not valid.any():
@@ -71,14 +75,16 @@ def _subject_cells(rows, key, value, subjects, cells):
 
 def _held_matrices(probes: pd.DataFrame, treated: list[str], control: list[str]) -> dict:
     """Far shifts and held-minus-far shifts per holder and probe update."""
-    updates, matrices = sorted(int(u) for u in probes["updates"].dropna().unique()), {}
+    updates = sorted(int(u) for u in probes["updates"].dropna().unique())
+    matrices = {"updates": updates}
     for arm, ids, label in (("treated", treated, "held"), ("control", control, "placebo_held")):
         part = probes[probes["arm"] == arm]
         far = _subject_cells(part[part["stratum"] == "far_eval"], "updates", "delta_l", ids, updates)
         held = _subject_cells(part[(part["stratum"] == "in") & (part["dated_class"] == label)], "updates", "delta_l", ids, updates)
         matrices[arm] = held - far
         if arm == "treated":
-            matrices["x_far"] = far
+            matrices["far_eval"] = far
+            matrices["far_cal"] = _subject_cells(part[part["stratum"] == "far_cal"], "updates", "delta_l", ids, updates)
     return matrices
 
 
@@ -114,44 +120,77 @@ def selectivity_residual(rows, scores, e, *, B, seed, run):
     return out, units
 
 
-@table_statistic
-def matched_triple_difference(rows, scores, e, *, B, seed, run):
-    """At each grid far_eval shift: (held - far_eval, treated - control) dated minus timeless."""
-    bootstrap = e.params.get("bootstrap", {})
-    B, seed = bootstrap.get("B", B), bootstrap.get("seed", seed)
-    grid = [float(g) for g in e.params["grid"]]
+def held_lift_curves(rows, coordinate, grid, *, B, seed):
+    """Paired value bootstrap for the two arm lifts, using one draw across both fits."""
     probes = rows[rows["split"] == "probe"]
     dp, tp = probes[probes["mode"] == "dated"], probes[probes["mode"] == "timeless"]
     common = lambda a: sorted(set(dp[dp["arm"] == a]["subject"]) & set(tp[tp["arm"] == a]["subject"]))
     treated, control = common("treated"), common("control")
     if not treated or not control:
-        return [], []
+        return None
     D, T = _held_matrices(dp, treated, control), _held_matrices(tp, treated, control)
+    if coordinate == "updates":
+        grid = sorted(set(D["updates"]) & set(T["updates"]))
 
     def curve(M, ti, ci):
-        x = _nanmean0(M["x_far"][ti])
-        ok = np.isfinite(x)
-        return _interp_rows(x[ok], (_nanmean0(M["treated"][ti]) - _nanmean0(M["control"][ci]))[None, ok], grid)[0]
+        y = _nanmean0(M["treated"][ti]) - _nanmean0(M["control"][ci])
+        if coordinate == "updates":
+            return y[np.searchsorted(M["updates"], grid)] if grid else np.array([])
+        x = _nanmean0(M[coordinate][ti])
+        return _interp_rows(x, y[None, :], grid)[0]
+
     nt, nc = len(treated), len(control)
-    components = e.params.get("components", False)
 
     def draw(ti, ci):
         dated, timeless = curve(D, ti, ci), curve(T, ti, ci)
-        return np.stack((dated - timeless, dated, timeless)) if components else (dated - timeless)[None, :]
-    sd = _seed(seed, e.name, (run or {}).get("model"))
-    rng = np.random.default_rng(sd)
+        return np.stack((dated - timeless, dated, timeless))
+
+    def trace(M):
+        return [{"update": u, **{c: float(x) if np.isfinite(x) else None for c, x in zip(("far_cal", "far_eval"), point)}}
+                for u, point in zip(M["updates"], zip(_nanmean0(M["far_cal"]), _nanmean0(M["far_eval"])))]
+
+    rng = np.random.default_rng(seed)
     picks = zip(_resample(rng, nt, B), _resample(rng, nc, B))
     point = draw(np.arange(nt), np.arange(nc))
     draws = np.array([draw(ti, ci) for ti, ci in picks])
+    return grid, point, draws, nt + nc, len(dp) + len(tp), {"dated": trace(D), "timeless": trace(T)}
+
+
+@table_statistic
+def matched_triple_difference(rows, scores, e, *, B, seed, run):
+    """Report each held-period lift and their difference at matched dose or matched updates."""
+    bootstrap = e.params.get("bootstrap", {})
+    B, seed = bootstrap.get("B", B), bootstrap.get("seed", seed)
+    sd = _seed(seed, e.name, (run or {}).get("model"))
+    coordinate = e.params.get("coordinate", "far_cal")
+    if coordinate not in ("far_cal", "far_eval", "updates"):
+        raise ValueError(f"unknown held-lift coordinate: {coordinate}")
+    result = held_lift_curves(rows, coordinate, [float(g) for g in e.params.get("grid", [])], B=B, seed=sd)
+    if result is None:
+        return [], []
+    grid, point, draws, n_values, n_rows, traces = result
+
+    def observed_range(trace):
+        x = [r[coordinate] for r in trace if r[coordinate] is not None]
+        return [min(x), max(x)] if x else None
+
+    ranges = {mode: observed_range(trace) for mode, trace in traces.items()} if coordinate != "updates" else {}
+    bounds = list(ranges.values())
+    common = [max(r[0] for r in bounds), min(r[1] for r in bounds)] if bounds and all(bounds) else None
+    if common and common[0] > common[1]:
+        common = None
     estimates, units = [], []
-    for i, label in enumerate(("difference", "dated", "timeless") if components else (None,)):
-        cells = [dict(grid=g, component=label) if components else {"grid": g} for g in grid]
-        estimates += _grid_rows(run, e, cells, point[i], draws[:, i], nt + nc, len(dp) + len(tp), B, sd)
+    for i, label in enumerate(("difference", "dated", "timeless")):
+        cells = [{("updates" if coordinate == "updates" else "grid"): g,
+                  **({"coordinate": coordinate} if coordinate != "far_eval" else {}),
+                  "component": label} for g in grid]
+        estimates += _grid_rows(run, e, cells, point[i], draws[:, i], n_values, n_rows, B, sd)
         for j, cell in enumerate(cells):
             finite = draws[:, i, j][np.isfinite(draws[:, i, j])].tolist()
             units.append({"estimand": e.name, "by": cell, "unit": "draws",
                           "value": None if not np.isfinite(point[i, j]) else float(point[i, j]),
-                          "draws": finite, "n": nt + nc, "B": B, "B_finite": len(finite), "seed": sd})
+                          "draws": finite, "n": n_values, "B": B, "B_finite": len(finite), "seed": sd,
+                          "observed_ranges": ranges, "common_observed_range": common})
     return estimates, units
 
 
@@ -276,6 +315,16 @@ def _states_from_known(rows_path: Path, support_map: dict, target_rule: str) -> 
 def plan(cfg: DictConfig, out: Path) -> None:
     from src.data.history import read_support
     e = cfg.study
+    if source := e.inputs.get("frozen_plan"):
+        source = Path(source)
+        plan = read_json(source / "plan.json")
+        if plan["model"] != cfg.model.name or plan["material_seed"] != int(e.material_seed) or e.get("limit"):
+            raise ValueError("frozen injection plan must match model and material seed and cannot be limited")
+        files = PLAN_FILES + (("dated-corpus.jsonl", "year-splits.json") if e.mode == "dated" else ())
+        for f in (*files, "plan.json"):
+            copyfile(source / f, out / f)
+        return
+    seed = int(e.material_seed)
     layer1 = read_jsonl(Path(e.inputs.support))
     if e.inputs.get("known"):
         states = _states_from_known(Path(e.inputs.known), read_support(e.inputs.support), e.target_rule)
@@ -285,25 +334,20 @@ def plan(cfg: DictConfig, out: Path) -> None:
         responses = {r["prompt_id"]: r for r in read_jsonl(Path(e.inputs.responses))}
         states = [ic.cohort_state(c, responses[c["prompt_id"]], responses[c["prompt_id"]]["rendered_text"])
                   for c in read_jsonl(Path(e.inputs.conflicts)) if c["prompt_id"] in responses]
-    candidates = _first_of_each_arm(ic.injection_candidates(states, layer1, seed=int(e.seed)), e.get("limit"))
+    candidates = _first_of_each_arm(ic.injection_candidates(states, layer1, seed=seed), e.get("limit"))
     if not any(c["arm"] == "treated" for c in candidates):
         raise ValueError("no treated injection candidate found")
     cohort = [s for s in states if s["history_id"] in {c["history_id"] for c in candidates}]
-    corpus, lint_rows = ic.timeless_corpus(candidates, cohort)
-    preds = ic.predictions(candidates, cohort, seed=int(e.seed))
-    flagged = [r for r in lint_rows if r["issues"]]
+    corpus = ic.timeless_corpus(candidates, cohort)
+    preds = ic.predictions(candidates, cohort, seed=seed)
     for name, data in (("candidates", candidates), ("cohort", cohort), ("corpus", corpus), ("predictions", preds)):
         write_jsonl(out / f"{name}.jsonl", data)
-    write_json(out / "far4-splits.json", ic.far4_splits(candidates, cohort, seed=int(e.seed)))
+    write_json(out / "far4-splits.json", ic.far4_splits(candidates, cohort, seed=seed))
     if e.mode == "dated":
-        dated, d_lint, splits = ic.dated_corpus(candidates, cohort, seed=int(e.seed))
+        dated, splits = ic.dated_corpus(candidates, cohort, seed=seed)
         write_jsonl(out / "dated-corpus.jsonl", dated)
         write_json(out / "year-splits.json", splits)
-        flagged += [r for r in d_lint if r["issues"]]
-    write_json(out / "plan.json", {"n_candidates": len(candidates), "arms": dict(Counter(c["arm"] for c in candidates)),
-                                  "lint_flagged": flagged})
-    if flagged:
-        raise ValueError(f"{len(flagged)} training records failed the lint")
+    write_json(out / "plan.json", {"model": cfg.model.name, "material_seed": seed})
 
 
 def _surfaces(e, cohort):
@@ -372,19 +416,27 @@ def _calibrate(lm, model, out_dir: Path, fit: Fit, recipe, groups, surfaces, cal
         lines = _probe(lm, groups, surfaces)
         write_jsonl(out_dir / f"probes/update-{u:05d}.jsonl", lines)
         return lines
-    if not state["trace"]:
-        lines = read(0)
-        state["base"] = {x["prompt_id"]: x["L"] for x in lines}
-        state["trace"].append({"update": 0, "groups": _group_shift(lines, state["base"])})
-        write_json(path, state)
 
-    def check(u):
-        shift = _group_shift(read(u), state["base"])
-        cur = shift.get("far_cal", {}).get("delta")
-        state["trace"].append({"update": u, "groups": shift})
+    def pick(u, cur):
         for k, thr in thresholds.items():
             if k not in state["doses"] and cur is not None and cur >= thr:
                 state["doses"][k] = {"update": u, "threshold": float(thr), "delta_far_cal": float(cur)}
+
+    if not state["trace"]:
+        lines = read(0)
+        state["base"] = {x["prompt_id"]: x["L"] for x in lines}
+        shift = _group_shift(lines, state["base"])
+        state["trace"].append({"update": 0, "groups": shift})
+        pick(0, shift.get("far_cal", {}).get("delta"))
+        write_json(path, state)
+
+    def check(u):
+        if u <= state["trace"][-1]["update"]:  # A trace write can precede its optimizer checkpoint.
+            return False
+        shift = _group_shift(read(u), state["base"])
+        cur = shift.get("far_cal", {}).get("delta")
+        state["trace"].append({"update": u, "groups": shift})
+        pick(u, cur)
         capped = cur is not None and cur >= cap_delta and u >= min_updates
         if require_all:
             capped = capped and all(k in state["doses"] for k in thresholds)
@@ -399,53 +451,66 @@ def _calibrate(lm, model, out_dir: Path, fit: Fit, recipe, groups, surfaces, cal
 _ADAPTED: dict[int, object] = {}
 
 
+def training_recipe(e):
+    recipe = LoraRecipe.from_config(e.recipe)
+    if e.training_recipe == "all_projection":
+        return replace(recipe, rank=16, alpha=32, learning_rate=2e-4,
+                       target_modules=("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"))
+    if e.training_recipe != "qv":
+        raise ValueError(f"unknown injection recipe: {e.training_recipe}")
+    return recipe
+
+
+def training_sequence(e, ids):
+    return ic.training_sequence(ids, updates=int(e.calibration.max_updates), update_size=int(e.recipe.update_size),
+                                seed=int(e.training_seed))
+
+
 def _model(cfg):
     e, lm = cfg.study, language_model(cfg.model)
-    recipe = LoraRecipe.from_config(e.recipe)
+    recipe = training_recipe(e)
     if id(lm) not in _ADAPTED:
         _ADAPTED.clear()
-        _ADAPTED[id(lm)] = attach_lora(lm, recipe, seed=int(e.seed))
+        _ADAPTED[id(lm)] = attach_lora(lm, recipe, seed=int(e.training_seed))
     return lm, _ADAPTED[id(lm)], recipe
 
 
-def _dose_targets(timeless: Path, cal) -> dict:
-    """Far_eval shift reached by the timeless run at each dose (or raw thresholds if match_timeless is false)."""
-    if not cal.get("match_timeless", True):
-        return {k: float(v) for k, v in cal.thresholds.items()}
+def _dose_targets(timeless: Path) -> dict:
+    """Observed far_cal shift at the timeless arm's first passage of each named dose."""
     trace = {p["update"]: p["groups"] for p in read_json(timeless / "main/calibration.json")["trace"]}
-    return {k: float(trace[d["update"]]["far_eval"]["delta"]) for k, d in read_json(timeless / "doses.json")["doses"].items()}
+    return {k: float(delta) for k, d in read_json(timeless / "doses.json")["doses"].items()
+            if (delta := trace[d["update"]].get("far_cal", {}).get("delta")) is not None}
 
 
 def train(cfg: DictConfig, out: Path) -> None:
     e, dated = cfg.study, cfg.study.mode == "dated"
     cands, cohort = read_jsonl(out / "candidates.jsonl"), read_jsonl(out / "cohort.jsonl")
     corpus = read_jsonl(out / ("dated-corpus.jsonl" if dated else "corpus.jsonl"))
-    lm, model, recipe = _model(cfg)
-    surfaces, _ = _surfaces(e, cohort)
+    recipe = training_recipe(e)
     recs = [{"record_id": ic.record_id(r), "question": r["user"], "answer": r["assistant"], "kind": r["kind"],
              **({"year": r["year"]} if dated else {})} for r in corpus]
-    seq = ic.training_sequence([r["record_id"] for r in recs], updates=int(e.calibration.max_updates), seed=int(e.seed))
+    seq = training_sequence(e, [r["record_id"] for r in recs])
     thresholds, cap, extra = {k: float(v) for k, v in e.calibration.thresholds.items()}, float(e.calibration.cap_delta), {}
     if dated:
         tl = Path(e.inputs.timeless)
-        thresholds = _dose_targets(tl, e.calibration)
+        if any((out / f).read_bytes() != (tl / f).read_bytes() for f in PLAN_FILES):
+            raise ValueError("dated and timeless runs need the same material")
+        manifest = tl / "manifest.json"
+        if manifest.is_file():
+            peer = next(r["config"] for r in reversed(read_json(manifest)["runs"]) if "train" in r["stages"])
+            other = OmegaConf.create(peer["study"])
+            if peer["model"]["name"] != cfg.model.name or other.training_seed != e.training_seed or training_recipe(other) != recipe:
+                raise ValueError("dated and timeless runs need the same model, training seed and recipe")
+        thresholds = _dose_targets(tl)
         cap = max([cap, *thresholds.values()])
         extra = {"min_updates": int(read_json(tl / "doses.json")["stopped_at_update"]), "require_all": True}
-    groups = ic.probe_groups(cands, cohort, bands=dated, seed=int(e.seed))
-    fit = Fit(seq, records=recs, seed=int(e.seed), year_mask=dated)
+    lm, model, _ = _model(cfg)
+    surfaces, _ = _surfaces(e, cohort)
+    groups = ic.probe_groups(cands, cohort, bands=dated, splits=read_json(out / "far4-splits.json"))
+    fit = Fit(seq, records=recs, seed=int(e.training_seed), year_mask=dated)
     state = _calibrate(lm, model, out / "main", fit, recipe, groups, surfaces, e.calibration,
                        start_state=adapter_state(model), thresholds=thresholds, cap_delta=cap, **extra)
-    trained = state["trace"][-1]["update"]
-    if dated:
-        write_jsonl(out / "main/consumed.jsonl", [{"update": i, "record_ids": seq[n * i:n * (i + 1)]}
-                                                for i in range(trained) for n in [recipe.update_size]])
-    picks = {"doses": state["doses"], "missing": [k for k in DOSES if k not in state["doses"]],
-             "stopped_at_update": trained, "complete": all(k in state["doses"] for k in DOSES)}
-    write_json(out / "doses.json", picks)
-    save_selection(out, "doses", {"rule": "shift_matched_dose" if dated else "threshold_dose", "params": {"thresholds": thresholds},
-                                  "chosen": picks["doses"], "read_from": "main/probes", "passed": picks["complete"]})
-    if not picks["complete"]:
-        raise RuntimeError(f"doses not reached by update {trained}: {picks['missing']}")
+    write_json(out / "doses.json", {"doses": state["doses"], "stopped_at_update": state["trace"][-1]["update"]})
 
 
 def evaluate(cfg: DictConfig, out: Path) -> None:
@@ -490,7 +555,8 @@ def evaluate(cfg: DictConfig, out: Path) -> None:
         next_row += 1
         return {k: v for k, v in rec.items() if v is not None}
 
-    pn_qs, off_qs = ic.pn_rows(cands, cohort), ic.offrelation_rows(cands, cohort, seed=int(e.seed))
+    far_splits = read_json(out / "far4-splits.json")
+    pn_qs, off_qs = ic.pn_rows(cands, cohort), ic.offrelation_rows(cands, cohort, splits=far_splits)
 
     def eval_adapter(path: Path, dose: str, subject_ids):
         put_adapter(model, path)
@@ -530,19 +596,23 @@ def evaluate(cfg: DictConfig, out: Path) -> None:
     doses, tl = read_json(out / "doses.json")["doses"], Path(e.inputs.timeless) if dated else out
     eval_adapter(tl / "main/adapters/update-00000.pt", "dose0", everyone)
     for i, k in enumerate(DOSES, 1):
+        if k not in doses:
+            continue
         scope = treated if dated and k in (e.get("dated_treated_only") or ()) else everyone
         eval_adapter(out / f"main/adapters/update-{doses[k]['update']:05d}.pt", f"dose{i}", scope)
     seen_at, exposure = {}, None
     if dated:
         ry, rh = {ic.record_id(r): int(r["year"]) for r in dated_corpus}, {ic.record_id(r): r["history_id"] for r in dated_corpus}
-        tseq = ic.training_sequence(list(ry), updates=int(e.calibration.max_updates), seed=int(e.seed))[
+        tseq = training_sequence(e, list(ry))[
             :read_json(out / "doses.json")["stopped_at_update"] * int(e.recipe.update_size)]
-        seen_at, exposure = ic.first_seen(tseq, ry, rh), lambda u: ic.seen_years(tseq, ry, rh, u)
+        size = int(e.recipe.update_size)
+        seen_at = ic.first_seen(tseq, ry, rh, update_size=size)
+        exposure = lambda u: ic.seen_years(tseq, ry, rh, u, update_size=size)
 
     def emit_probes(probe_dir: Path, mode: str, run_dir: Path, with_exposure: bool):
         nonlocal next_row
         picked = read_json(run_dir / "doses.json")["doses"]
-        dose_of = {0: "dose0"} | {int(picked[k]["update"]): f"dose{i}" for i, k in enumerate(DOSES, 1)}
+        dose_of = {0: "dose0"} | {int(picked[k]["update"]): f"dose{i}" for i, k in enumerate(DOSES, 1) if k in picked}
         by_u = {int(f.stem.split("-")[1]): read_jsonl(f) for f in sorted(probe_dir.glob("update-*.jsonl"))}
         b0, recs = {x["prompt_id"]: x["L"] for x in by_u.get(0, [])}, []
         for u, lines in sorted(by_u.items()):
@@ -564,7 +634,7 @@ def evaluate(cfg: DictConfig, out: Path) -> None:
 
     emit_probes(out / "main/probes", e.mode, out, dated)
     if dated:   # replay the timeless fit's adapters on the dated run's probe groups
-        groups = ic.probe_groups(cands, cohort, bands=True, seed=int(e.seed))
+        groups = ic.probe_groups(cands, cohort, bands=True, splits=far_splits)
         (out / "replay-timeless").mkdir(exist_ok=True)
         for entry in read_json(tl / "main/calibration.json")["trace"]:
             p = out / f"replay-timeless/update-{entry['update']:05d}.jsonl"

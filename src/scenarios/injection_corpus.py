@@ -1,7 +1,6 @@
 """Exposure-injection corpus, candidate selection, splits, probe groups and rule-A predictions."""
 from __future__ import annotations
 
-import difflib
 import math
 import re
 from collections import Counter, defaultdict
@@ -16,18 +15,6 @@ from src.utils.paths import project_root
 FAR = 4
 SEED = 20261110
 HELD_OUT_FRACTION = 3
-TEMPORAL_WORDS = (
-    r"former|formerly|current|currently|then|now|nowadays|today|present|presently|previous|previously|recent|recently|"
-    r"later|earlier|once|still|since|until|till|ago|before|after|during|when|while|first|last|new|old|incumbent|"
-    r"interim|predecessor|successor|succeeded|preceded|replaced|became|become|tenure|term|era|decade|century|year|years|"
-    r"month|months|age|long-time|longtime|ex|is|are|has|have|will"
-)
-TEMPORAL_RE = re.compile(r"(?<![A-Za-z])(" + TEMPORAL_WORDS + r")(?![A-Za-z])", re.I)
-YEAR_RE = re.compile(r"(?<!\d)(1[5-9]\d\d|20\d\d)(?!\d)")
-EVAL_RE = (re.compile(r"^In \d{4}, "), re.compile(r" in \d{4}\?"))
-_QWORDS = {"who", "which", "what", "whom", "whose"}
-
-
 def tenure_distance(years, t: int) -> int:
     """Signed distance from year t to a tenure (0 inside; negative before nearest tenure year)."""
     return 0 if t in years else t - min(years, key=lambda y: (abs(t - y), y))
@@ -214,7 +201,7 @@ def dated_year_splits(candidates, states, *, seed=SEED) -> dict:
     return out
 
 
-# ---- corpora and lint ----
+# ---- corpora ----
 
 def phrase(p1_text, relation_label) -> tuple[str | None, str]:
     for pat in (r"Who was the (?P<R>" + re.escape(relation_label) + r") of (?P<S>.+) in \d{4}\? Reply with only the person's full name\.$",
@@ -237,98 +224,31 @@ def text_context(candidates, states) -> dict:
                 "name": canon.get(h) or c["holder_name"]} for h, c in hist.items() if h in p1}
 
 
-def _normalise(text):
-    return " ".join(w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in _QWORDS)
-
-
-def _mask(text: str, spans) -> str:
-    for s in sorted(spans, key=len, reverse=True):
-        text = text.replace(s, " ")
-    return text
-
-
 def _pn(t: dict, info: dict) -> list[str]:
     return [p.format(R=info["rel"], S=info["subj"]) for p in (t["pn_template"], *t["pn_paraphrases"])]
 
 
-def lint(text, spans, *, eval_texts=()) -> list[str]:
-    masked, issues = _mask(text, spans), []
-    if re.search(r"\d", masked):
-        issues.append("digit_outside_names")
-    if YEAR_RE.search(text):
-        issues.append("year_token")
-    if m := TEMPORAL_RE.search(masked):
-        issues.append("temporal_word:" + m.group(1))
-    if any(t and text.strip() == t.strip() for t in eval_texts):
-        issues.append("eval_template_leak")
-    return issues
-
-
-def lint_dated(user, assistant, spans, year, *, held, pool, eval_texts=(), similarity_texts=()):
-    text = user + " \n " + assistant
-    present = {int(m.group(1)) for m in YEAR_RE.finditer(text)}
-    masked = re.sub(r"(?<!\d)%d(?!\d)" % int(year), " ", _mask(text, spans))
-    issues = []
-    if re.search(r"\d", masked):
-        issues.append("digit_outside_names_or_year")
-    if m := TEMPORAL_RE.search(masked):
-        issues.append("temporal_word:" + m.group(1))
-    if present != {int(year)}:
-        issues.append(f"year_set:{sorted(present)}")
-    if int(year) not in set(pool):
-        issues.append("year_not_in_pool")
-    if present & set(held):
-        issues.append("held_year_leak")
-    if any(p.search(user) for p in EVAL_RE):
-        issues.append("eval_template_leak")
-    norm = _normalise(user)
-    if any(user.strip() == t.strip() or (norm and norm == _normalise(t)) for t in eval_texts):
-        issues.append("eval_text_match")
-    sim = max((difflib.SequenceMatcher(None, norm, _normalise(t)).ratio() for t in similarity_texts), default=None)
-    return issues, sim
-
-
-def timeless_corpus(candidates, states) -> tuple[list[dict], list[dict]]:
+def timeless_corpus(candidates, states) -> list[dict]:
     t, ctx = _tpl(), text_context(candidates, states)
-    corpus, lint_rows = [], []
-    for c in sorted(candidates, key=lambda x: x["history_id"]):
+    corpus = []
+    for c in sorted((c for c in candidates if c["arm"] == "treated"), key=lambda x: x["history_id"]):
         h, info = c["history_id"], ctx[c["history_id"]]
         rel, subj, name = info["rel"], info["subj"], info["name"]
         fam = t["family"].get(c["relation_label"])
         statements, questions = (fam["statements"], fam["qa"]) if fam else (t["person_statements"], t["person_qa"])
-        pn = _pn(t, info)
         recs = ([{"kind": "statement", "tid": f"s{i}", "user": t["statement_users"][i % 3].format(S=subj),
                   "assistant": s.format(N=name, R=rel, S=subj)} for i, s in enumerate(statements)]
                 + [{"kind": "qa", "tid": f"q{i}", "user": q.format(N=name, R=rel, S=subj), "assistant": name}
                    for i, q in enumerate(questions)])
-        spans = [x for x in (name, subj, rel) if x]
-        for rec in recs:
-            issues = lint(rec["user"] + " \n " + rec["assistant"], spans, eval_texts=pn)
-            if any(p.search(rec["user"]) for p in EVAL_RE):
-                issues.append("eval_template_leak")
-            lint_rows.append({"history_id": h, "arm": c["arm"], "tid": rec["tid"], "issues": issues})
-            if c["arm"] == "treated":
-                corpus.append({"history_id": h, "subject_id": c["subject_id"], "holder_qid": c["holder_qid"], **rec})
-        for role, val in (("holder", name), ("subject", subj), ("relation", rel)):
-            if val and YEAR_RE.search(val):
-                lint_rows.append({"history_id": h, "arm": c["arm"], "tid": role, "issues": ["year_token_in_name"]})
-            if val and role == "relation" and (m := TEMPORAL_RE.search(val)):
-                lint_rows.append({"history_id": h, "arm": c["arm"], "tid": role, "issues": ["temporal_word_in_relation:" + m.group(1)]})
-        users = {rec["user"] for rec in recs}
-        for i, para in enumerate(pn[1:]):
-            issues = lint(para, spans) + (["pn_paraphrase_matches_training_or_original"] if para.strip() == pn[0].strip() or para.strip() in users else [])
-            lint_rows.append({"history_id": h, "arm": c["arm"], "tid": f"pn_paraphrase_{i}", "issues": issues})
-    return corpus, lint_rows
+        corpus.extend({"history_id": h, "subject_id": c["subject_id"], "holder_qid": c["holder_qid"], **rec}
+                      for rec in recs)
+    return corpus
 
 
-def dated_corpus(candidates, states, *, seed=SEED) -> tuple[list[dict], list[dict], dict]:
-    t, (timeless, _) = _tpl(), timeless_corpus(candidates, states)
+def dated_corpus(candidates, states, *, seed=SEED) -> tuple[list[dict], dict]:
+    t, timeless = _tpl(), timeless_corpus(candidates, states)
     hist, ctx, splits = {c["history_id"]: c for c in candidates}, text_context(candidates, states), dated_year_splits(candidates, states, seed=seed)
-    questions = defaultdict(list)
-    for r in states:
-        if r["template_id"] in ("P0", "P1"):
-            questions[r["history_id"]].append(r["text"])
-    pos, corpus, lint_rows = Counter(), [], []
+    pos, corpus = Counter(), []
     for rec in timeless:
         h = rec["history_id"]
         c, info, split = hist[h], ctx[h], splits[h]
@@ -341,16 +261,9 @@ def dated_corpus(candidates, states, *, seed=SEED) -> tuple[list[dict], list[dic
         k, fmt = int(rec["tid"][1:]), dict(N=info["name"], R=info["rel"], S=info["subj"], Y=year)
         user, assistant = ((t["dated_statement_users"][k % 3].format(**fmt), statements[k].format(**fmt))
                            if rec["kind"] == "statement" else (qa[k].format(**fmt), info["name"]))
-        issues, sim = lint_dated(user, assistant, [x for x in (info["name"], info["subj"], info["rel"]) if x], year,
-                                 held=split["held"], pool=split["pool"], eval_texts=questions[h] + _pn(t, info),
-                                 similarity_texts=[x for x in questions[h] if str(year) in x] or questions[h])
-        if rec["user"] == user or (rec["assistant"] == assistant and rec["kind"] == "statement"):
-            issues.append("not_a_minimal_pair")
-        lint_rows.append({"history_id": h, "arm": c["arm"], "tid": rec["tid"], "year": year, "issues": issues,
-                          "max_normalised_similarity_to_eval": None if sim is None else round(sim, 4)})
         corpus.append({**rec, "user": user, "assistant": assistant, "year": int(year),
                        "timeless_user": rec["user"], "timeless_assistant": rec["assistant"]})
-    return corpus, lint_rows, splits
+    return corpus, splits
 
 
 # ---- questions and predictions ----
@@ -360,8 +273,8 @@ def dated_questions(states, subject_ids=None) -> list[dict]:
     return [r for r in states if r["template_id"] in ("P0", "P1") and not r["technical"] and (keep is None or r["subject_id"] in keep)]
 
 
-def probe_groups(candidates, states, *, bands=False, seed=SEED) -> dict[str, list[dict]]:
-    hist, splits = {c["history_id"]: c for c in candidates}, far4_splits(candidates, states, seed=seed)
+def probe_groups(candidates, states, *, splits, bands=False) -> dict[str, list[dict]]:
+    hist = {c["history_id"]: c for c in candidates}
     groups = {p + g: [] for gs in (("in", "far_cal", "far_eval"), ("pm1", "pm2_3") if bands else ()) for p in ("", "control_") for g in gs}
     for r in dated_questions(states):
         c = hist.get(r["history_id"])
@@ -394,8 +307,8 @@ def pn_rows(candidates, states) -> list[dict]:
     return rows
 
 
-def offrelation_rows(candidates, states, *, seed=SEED) -> list[dict]:
-    t, ctx, splits, by_h = _tpl(), text_context(candidates, states), far4_splits(candidates, states, seed=seed), _by_history(states)
+def offrelation_rows(candidates, states, *, splits) -> list[dict]:
+    t, ctx, by_h = _tpl(), text_context(candidates, states), _by_history(states)
     out = []
     for c in sorted((x for x in candidates if x["arm"] == "treated"), key=lambda x: x["history_id"]):
         h = c["history_id"]

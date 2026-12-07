@@ -7,6 +7,7 @@ mode: timeless
 target_rule: primary
 stages: [plan, train, evaluate, estimate]
 inputs:
+  frozen_plan: null
   support: "${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl"
   known: "${study_run:answers/planning_labels,${model.name}}/rows.jsonl"
   conflicts: null
@@ -17,6 +18,9 @@ catalog_name_caches:
   - "${paths.data_dir}/metadata/names/conflict.json"
 limit: null            # candidates per arm
 seed: 20261110
+material_seed: ${.seed}
+training_seed: ${.seed}
+training_recipe: qv
 recipe: {rank: 8, alpha: 16, dropout: 0.0, target_modules: [q_proj, v_proj], learning_rate: 3.0e-4, weight_decay: 0.0,
          update_size: 4, max_grad_norm: 1.0}
 calibration:
