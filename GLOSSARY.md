@@ -230,6 +230,10 @@ one year.
 
 **Acquisition gate**: per-period valid-year accuracy and record recall above fixed thresholds. It is reported as data and drops no block.
 
+**Matched count family**: Record schedules with different holder counts but the same suffix, terminal run length,
+first holder and number of switches. The mirrored family exchanges A and B. Families are averaged within the
+acquisition block before resampling.
+
 **Spacing**: compact (the fewest switches between holders) as against dispersed (the most).
 
 **Recency mass**: the sum over a holder's presentations of exp(−d · updates before the end of the schedule).

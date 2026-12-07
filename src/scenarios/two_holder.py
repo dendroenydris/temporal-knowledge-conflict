@@ -87,6 +87,36 @@ def count_last_spacing(seed: int, n_blocks: int = 8, counts=(2, 4, 6)) -> list[d
     return cells
 
 
+def matched_counts(seed, *, slots=10, counts=(3, 5, 7), suffix_length=2, families=4):
+    """Match count levels on endpoints and switches, then mirror each family."""
+    counts = tuple(dict.fromkeys(counts))
+    if (not 2 <= suffix_length < slots or not 1 <= families or len(counts) < 2
+            or set(counts) != {slots - n for n in counts} or not all(0 < n < slots for n in counts)):
+        raise ValueError("use interior, mirror-symmetric counts and a proper suffix")
+    groups = {}
+    for letters in product(PERIODS, repeat=slots):
+        order = "".join(letters)
+        if order[0] != "A" or order.count("A") not in counts:
+            continue
+        key = (order[-suffix_length:], len(order) - len(order.rstrip(order[-1])), switches(order))
+        groups.setdefault(key, {}).setdefault(order.count("A"), []).append(order)
+    feasible = sorted(k for k, g in groups.items() if set(g) == set(counts))
+    if len(feasible) < families:
+        raise ValueError(f"only {len(feasible)} distinct matched schedule families are possible")
+    rng = seeded_rng(seed, "matched-counts")
+    cells = []
+    for family, key in enumerate(rng.sample(feasible, families), 1):
+        for count in sorted(counts):
+            order = rng.choice(groups[key][count])
+            for side, sequence in (("A", order), ("B", order.translate(str.maketrans("AB", "BA")))):
+                count_a = sequence.count("A")
+                cells.append(dict(arm=f"matched-{family}-{side}-count-{count_a}", order=sequence,
+                                  family=str(family), mapping=side, count_a=count_a, last=sequence[-1],
+                                  suffix=sequence[-suffix_length:], terminal_run=key[1], switches=key[2],
+                                  first=sequence[0], spacing="matched"))
+    return cells
+
+
 def contact(sequence, records, update_size: int = 4) -> dict:
     """identity -> (first, last) optimizer update in which it was presented."""
     by_id, out = {r["record_id"]: r for r in records}, {}

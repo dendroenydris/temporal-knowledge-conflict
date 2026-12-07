@@ -103,8 +103,10 @@ class Learner:
         fit = fit or self.block.fits[name]
         fit = replace(fit, records=fit.records or self.block.records)
         resume = self.dir(fit.resume) / "checkpoint.pt" if fit.resume else None
-        self.states[name] = fit_adapter(self.lm, self.model, self.dir(name), fit, self.study.recipe,
-                                        start_state=self.adapter(fit.parent or "base"), resume_from=resume,
+        parent, directory = fit.parent or "base", self.dir(name)
+        start = self.adapter(parent)
+        self.states[name] = fit_adapter(self.lm, self.model, directory, fit, self.study.recipe,
+                                        start_state=start, resume_from=resume,
                                         checkpoint_every=self.study.engine.get("checkpoint_every", 8))
         return self.states[name]
 

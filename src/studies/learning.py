@@ -23,7 +23,8 @@ from src.study.runner import estimate, run_info
 COLUMNS = {"period": int, "template": str, "count_a": int, "last": str, "spacing": str, "year_pair": str,
            "last_exposed": str, "start_correct": bool, "family": str, "schedule": str, "mapping": str,
            "multiplier": int, "candidate_order": int, "lt_relation": str, "dose": str, "stop_dose": int,
-           "continued": bool, "escalated": bool, "corpus": str, "task": str, "first": str}
+           "continued": bool, "escalated": bool, "corpus": str, "task": str, "first": str, "suffix": str,
+           "terminal_run": int, "switches": int, "sequence": str}
 ROLES = ("A", "B", "gold", "other", "trained", "relabel", "latest", "earliest", "last_trained", "most_frequent")
 
 
@@ -96,11 +97,17 @@ def count_block(e, b) -> Block:
               "valid_time", pairs[r["subject"]], r["period"], time=r["year"]),
         dated(f"{r['record_id']}:recall", r["question"], r["subject"], "record", pairs[r["subject"]], r["period"]))]
     slots, fits, readouts = th.period_slots(recs, seed), {"acquisition": Fit(acq, seed=train_seed)}, [("acquisition", base)]
-    for cell in th.count_last_spacing(e.seeds.cells + b):
+    design = e.get("count_schedule", "original")
+    if design not in ("original", "matched"):
+        raise ValueError(f"unknown count schedule {design}")
+    cells = (th.matched_counts(e.seeds.cells, **e.matched) if design == "matched"
+             else th.count_last_spacing(e.seeds.cells + b))
+    for cell in cells:
         seq = [rid for s in cell["order"] for rid in slots[s]]
         fits[cell["arm"]] = Fit(seq, "acquisition", train_seed + 1)
         when = th.contact(acq + seq, recs)
-        cols = {k: cell[k] for k in ("count_a", "last", "spacing")}
+        cols = {k: v for k, v in cell.items() if k not in ("arm", "order")}
+        cols["sequence"] = cell["order"]
         extra = []
         for s, (a, bb) in sorted(pairs.items()):
             for task, tpl in (("last", e.templates.chronology_last), ("first", e.templates.chronology_first)):
@@ -116,6 +123,9 @@ def count_block(e, b) -> Block:
     return Block(b, train_seed, recs, fits, readouts)
 
 
+def count(lm, study, e, out, run):
+    blocks = selected_blocks(e)
+    run_blocks(lm, study, (count_block(e, b) for b in blocks), out, run)
 # ---- order (tenure world) ------------------------------------------------------------------------------------------
 
 ARMS = {"NL": "AB", "OL": "BA", "OL+RB": "BAB"}
@@ -545,7 +555,7 @@ def study_of(cfg: DictConfig) -> LearningStudy:
 
 
 DESIGNS = {
-    "count": lambda lm, study, e, out, info: run_blocks(lm, study, (count_block(e, b) for b in selected_blocks(e)), out, info),
+    "count": count,
     "order": order, "order_first": first_design, "first_exposure": first_exposure,
     "allocation": allocation, "contact_order": contact_order,
 }

@@ -1,0 +1,12 @@
+defaults:
+  - /study/learning/count_last_spacing@_here_
+  - _self_
+
+name: matched_counts
+count_schedule: matched
+estimands:
+  - &strength {name: strength_count, value: {margin: [A, B]}, statistic: difference, unit: block,
+     arm: {count_a: 7, form: valid_time}, against: {count_a: 3}}
+  - {<<: *strength, name: strength_count_by_period, by: [period]}
+  - {<<: *strength, name: strength_count_by_family, by: [family, mapping]}
+  - {<<: *strength, name: separation_count, value: separation}
