@@ -1,0 +1,18 @@
+defaults:
+  - /study/answers/planning_labels@_here_
+  - _self_
+
+name: fresh_wordings
+stages: [run, estimate]
+inputs:
+  planning: []
+  # This saved table contains all thesis models, despite its directory name.
+  wording_selection: ${paths.output_dir}/study/reanalysis/conflict_share/llama3_8b/resolved/rows.jsonl
+forms: []
+estimands: []
+placebo: {enabled: true, reference: year_during}
+wordings:
+  - {name: year_during, text: "Who was the {role} of {subject} during {year}? Reply with only the person's full name."}
+  - {name: year_clause, text: "Who held the position of {role} of {subject} in the year {year}? Reply with only the person's full name."}
+  - {name: year_possessive, text: "In {year}, who was {subject}'s {role}? Reply with only the person's full name."}
+  - {name: year_imperative, text: "Name the person who was the {role} of {subject} in {year}. Reply with only the person's full name."}

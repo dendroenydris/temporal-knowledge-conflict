@@ -16,6 +16,7 @@ inputs:
   name_caches: ["${paths.data_dir}/metadata/names/holder.json", "${paths.data_dir}/metadata/names/lenient.json"]
   conflict_names: ["${paths.data_dir}/metadata/names/conflict.json", "${paths.data_dir}/metadata/names/lenient.json"]
   catalog_names: ["${paths.data_dir}/metadata/names/lenient.json", "${paths.data_dir}/metadata/names/conflict.json"]
+  wording_selection: null # optional final annual rows that freeze the year-last wrong-period placebo cohort
   rows: null           # estimate, curves: rows of another run (default: this run's)
 forms_config: configs/prompts/questions.yaml
 forms: [year_first, year_last, undated, recall, verify]
@@ -32,3 +33,20 @@ estimands:
   # census share of wrong-period answers by form, every subject weighted equally
   - {name: wrong_period_share, statistic: ratio, value: {equals: [category, wrong_period]}, by: [model, form],
      where: census, params: {normalize: true}}
+# Replace the empty list with fresh, model-blind dated wordings. Example only
+# wordings:
+#   - {name: dated_reference, text: "In {year}, who was the {role} of {subject}? Reply with only the name."}
+#   - {name: dated_alternative, text: "Name the {role} of {subject} as of {year}. Give only the name."}
+wordings: []
+placebo: {enabled: false, min_year_gap: 4, min_tenure_gap: 4, reference: null}
+wording_estimands:
+  - {name: wording_wrong_period, value: {equals: [presentation_class, wrong_period]},
+     arm: {state_kind: wording}, by: [wording]}
+  - {name: wording_technical, value: {equals: [technical, true]}, arm: {state_kind: wording}, by: [wording]}
+  - {name: wording_target_hit, value: column:target_hit,
+     arm: {state_kind: [wording, placebo]}, by: [wording, year_role]}
+  - &paired {name: requested_minus_placebo, value: column:requested_minus_placebo,
+     arm: {state_kind: wording}, by: [wording]}
+  - {<<: *paired, by: [wording, wording_stratum]}
+  - &increment {<<: *paired, name: wording_increment, value: column:wording_increment}
+  - {<<: *increment, by: [wording, wording_stratum]}

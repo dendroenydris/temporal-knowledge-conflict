@@ -57,7 +57,7 @@ def run_text(model, jobs, out, run, *, batch, extra):
     return rows, values
 
 
-def write_estimates(cfg, out, run, transform=None):
+def write_estimates(cfg, out, run, transform=None, *, extra_estimands=()):
     """The estimate stage of a prompt-only study (`transform(rows, scores)` derives the rows the estimands read);
     ratios are over answer rows (per_unit rows) unless the estimand says otherwise."""
     e = cfg.study
@@ -68,5 +68,5 @@ def write_estimates(cfg, out, run, transform=None):
     if transform:
         rows, scores = transform(rows, scores)
     specs = [{**s, "params": {"per_unit": "rows", **s.get("params", {})}} if s.get("statistic") == "ratio" else s
-             for s in OmegaConf.to_container(e.estimands, resolve=True)]
+             for s in [*OmegaConf.to_container(e.estimands, resolve=True), *extra_estimands]]
     estimate_tables(rows, scores, specs, out, B=e.B, seed=e.seed, run=run)

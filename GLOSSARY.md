@@ -292,6 +292,9 @@ margin relative to no later access.
 another year's question. A complement induction instead adds the alternate-year read-position difference outside the
 frame at a chosen band block, with a random addition in the same complement and at the same dose.
 
+**Placebo year**: A far year selected from the chronology, independent of responses, at which none of the requested
+year's target holders is valid or uncertain. The requested and placebo questions use the same wording.
+
 **Year displacement**: the change of a span's states between two years of the same question (states at year d minus
 states at year b, per layer and position); added to another subject's states at year b it asks whether the change
 transfers across subjects.

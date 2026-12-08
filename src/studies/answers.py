@@ -23,6 +23,7 @@ from src.data.prompts import AnswerFormat, load_templates, relation_text
 from src.data.rebound import valid_recognition
 from src.study.plans import first_subjects, identity_dictionary, inventory, name_table, schedule
 from src.study.runner import run_info
+from src.study.units import final_dated_answers
 from src.study.text import TextJob, run_text, write_estimates
 from src.utils.formats import read_json, write_jsonl
 
@@ -33,6 +34,8 @@ EXTRA = {
     "primary_uncertain": list,
     "technical": bool, "holder_count": int, "inventory": list, "K_world": str, "K_recall": str, "recalled_count": int,
     "handover_distance": float, "assertion_true": bool, "matched_prompt": str, "asserted": str, "p_yes": float,
+    "wording": str, "year_role": str, "requested_year": int, "target_ids": list, "target_size": int,
+    "competitor": str, "wording_stratum": str,
     "recalled_ids": list, "recognised_ids": list, "recall_available": bool, "excluded": bool,
 }
 
@@ -111,13 +114,14 @@ def planning_inputs(paths, caches, limit):
     return by_id, Reader(identity_dictionary(paths), Resolver(names)), holders
 
 
-def annual_jobs(e, materials, support, templates):
+def annual_jobs(e, materials, support, templates, *, final_answers=None):
     """The jobs of the census forms, then the planning questions no census question covers."""
     caches = list(e.inputs.name_caches)
     dictionary = read_json(e.inputs.dictionary)
     holders = {q for s in materials["annual"] for q in support[s["history_id"]].holders}
     reader = Reader(dictionary, Resolver(load_names(holders, caches)))
-    pending, preader, pholders = planning_inputs(e.inputs.planning, caches, e.limit)
+    pending, preader, pholders = (planning_inputs(e.inputs.planning, caches, e.limit)
+                                 if e.inputs.planning else ({}, None, {}))
     member, conflict_caches = memberships(support), list(e.inputs.conflict_names)
     taxonomy = (MentionParser(load_names(member, conflict_caches, fallback=identity_names(support))),
                 member, Reader(dictionary, Resolver(load_names(holders, conflict_caches))))
@@ -171,9 +175,104 @@ def annual_jobs(e, materials, support, templates):
         columns = common(r, e.planning_form, "planning") | {"applicable": ids,
                     "labels": {"gold": ids[0]} if len(ids) == 1 else {}}
         jobs.append(TextJob(fmt.question(r["text"]), columns, read, max_new=e.max_new.annual))
+    if e.get("wordings"):
+        person = [r for r in rows["annual", "P1"] if r["property_pid"] in templates["person_relations"]]
+        jobs.extend(wording_jobs(e, person, support, inv, reader, taxonomy, fmt, final_answers))
     for job in jobs:
         job.columns["prompt"] = job.prompt
     return jobs
+
+
+def placebo_year(history, requested, targets, *, min_year_gap, min_tenure_gap):
+    """Farthest documented singleton year away from the request and all target tenures."""
+    if min_year_gap < 1 or min_tenure_gap < 1:
+        raise ValueError("placebo distances must be positive")
+    targets = set(targets)
+    if not targets:
+        return None
+    profiles = {y: history.applicability(y, "incumbent") for y in history.years}
+    exposed = [y for y, a in profiles.items() if targets.intersection(a["applicable_ids"] + a["uncertain_ids"])]
+    def tenure_distance(y):
+        return min((abs(y - t) for t in exposed), default=0)
+    eligible = [y for y, app in profiles.items() if abs(y - requested) >= min_year_gap
+                and tenure_distance(y) >= min_tenure_gap and len(history.applicability(y)["applicable_ids"]) == 1
+                and not app["uncertain_ids"] and not targets.intersection(app["applicable_ids"])]
+    return min(eligible, key=lambda y: (-tenure_distance(y), -abs(y - requested), y), default=None)
+
+
+def wording_jobs(e, annual, support, inventory, reader, taxonomy, fmt, final_answers=None):
+    """A full fresh-wording panel and a date-matched placebo panel on the same histories."""
+    specs = list(e.wordings)
+    names = [s.name for s in specs]
+    if len(set(names)) != len(names) or set(names) & set(e.forms):
+        raise ValueError("dated wordings need distinct names, separate from the standard forms")
+    for spec in specs:
+        if not all("{" + k + "}" in spec.text for k in ("year", "subject", "role")):
+            raise ValueError(f"{spec.name}: dated wordings need year, subject and role placeholders")
+    pc = e.placebo
+    if pc.reference and pc.reference not in names:
+        raise ValueError("the placebo reference must name a configured fresh wording")
+    archive, witnesses = {}, defaultdict(set)
+    if final_answers is not None:
+        archive = final_answers["P1"]
+        for bank in final_answers.values():
+            for a in bank.values():
+                if a["category"] == "correct" and not a["missing"]:
+                    for g in set(a["native_ids"]) & set(a["valid_ids"]):
+                        witnesses[a["history_id"], g].add(a["year"])
+
+    for r in annual:
+        h, sid, year = r["history_id"], r["state_id"], r["year"]
+        history, values = support[h], inventory.get(h, {})
+        if r["subject_id"] in EXCLUDED_SUBJECTS:
+            continue
+        targets = history.applicability(year)["applicable_ids"]
+        paired_year = None
+        a = archive.get(sid, {})
+        selected = a.get("category") == "wrong_period" and not a.get("missing") and a.get("valid_ids") == targets
+        if pc.enabled and (final_answers is None or selected):
+            paired_year = placebo_year(history, year, targets, min_year_gap=pc.min_year_gap,
+                                       min_tenure_gap=pc.min_tenure_gap)
+        stratum = ("produced_elsewhere" if any(witnesses[h, g] - {year} for g in targets) else "not_elicited") if selected else None
+        bank = {q: fmt.emitted(x) for q, x in values.items()}
+        for spec in specs:
+            for side, y in (("requested", year), ("placebo", paired_year)):
+                if y is None:
+                    continue
+                actual = history.applicability(y, e.tier)
+                prompt_row = {**r, "year": y}
+                q = spec.text.format(role=r["role"], subject=r["subject_surface"], year=y)
+                cols = common(prompt_row, spec.name, "wording" if side == "requested" else "placebo")
+                cols.update(unit=f"{sid}:wording:{spec.name}:{side}", time=y, year_role=side, wording=spec.name,
+                            requested_year=year, target_ids=targets, target_size=len(targets),
+                            competitor=(history.applicability(y)["applicable_ids"] or [None])[0] if side == "placebo" else None,
+                            wording_stratum=stratum, applicable=actual["applicable_ids"], uncertain=actual["uncertain_ids"],
+                            evaluable=actual["evaluable"], labels={"gold": actual["applicable_ids"][0]}
+                            if len(actual["applicable_ids"]) == 1 else {})
+                read = partial(read_annual, row=prompt_row, reader=reader, history=history, app=actual, fmt=fmt.name,
+                               taxonomy=taxonomy, planning=None)
+                yield TextJob(fmt.question(q), cols, read, bank, e.max_new.annual)
+
+
+def wording_outcomes(rows, scores, cfg):
+    mask = rows["state_kind"].isin(("wording", "placebo"))
+    n = rows[mask].copy()
+    n["target_hit"] = [float(len(ids) == 1 and ids[0] in target) if not tech and not m else np.nan
+                       for ids, target, tech, m in zip(n["endorsed"], n["target_ids"], n["technical"], n["missing"])]
+    rows["target_hit"] = n["target_hit"].reindex(rows.index)
+    index = ["model", "state", "wording"]
+    d = n.pivot(index=index, columns="year_role", values="target_hit")
+    if {"requested", "placebo"} <= set(d):
+        d["requested_minus_placebo"] = d["requested"] - d["placebo"]
+        if cfg.study.placebo.reference:
+            ref = d.xs(cfg.study.placebo.reference, level="wording")["requested_minus_placebo"]
+            d["wording_increment"] = d["requested_minus_placebo"] - ref.reindex(d.index.droplevel("wording")).to_numpy()
+        else:
+            d["wording_increment"] = np.nan
+        rows = rows.merge(d[["requested_minus_placebo", "wording_increment"]], on=index, how="left")
+    else:
+        rows = rows.assign(requested_minus_placebo=np.nan, wording_increment=np.nan)
+    return rows, scores
 
 
 def witnesses(rows, material, support, thresholds, tier):
@@ -301,9 +400,15 @@ def run(cfg, out):
     e = cfg.study
     materials = load_materials(e.inputs.materials, limit=e.limit)
     support = read_support(e.inputs.support)
-    jobs = annual_jobs(e, materials, support, load_templates(e.forms_config))
+    selection = e.inputs.get("wording_selection")
+    archive = final_dated_answers(selection, cfg.model.name) if selection and e.get("wordings") else None
+    if archive is not None and not archive["P1"]:
+        raise ValueError(f"{selection}: no resolved year-last rows for {cfg.model.name}")
+    jobs = annual_jobs(e, materials, support, load_templates(e.forms_config), final_answers=archive)
     model = load_model(cfg.model)
     rows, values = run_text(model, jobs, out, run_info(cfg), batch=e.batch, extra=EXTRA)
+    if not e.forms and not e.inputs.planning:
+        return
     table.write(out / "scores.jsonl", values + support_scores(model, rows, support, e), "scores")
     witnesses(rows, materials, support, e.recognition, e.tier)
     table.write(out / "rows.jsonl", rows, "rows", EXTRA)
@@ -375,7 +480,17 @@ def estimate(cfg, out):
     if views:
         relations = load_templates(cfg.study.forms_config)["person_relations"]
         transform = lambda r, s: value_count_rows(r, s, views, relations, tier=cfg.study.applicability)
-    write_estimates(cfg, out, run_info(cfg), transform)
+    extra = []
+    if cfg.study.get("wordings"):
+        from omegaconf import OmegaConf
+
+        previous = transform
+        def transform(rows, scores):
+            if previous:
+                rows, scores = previous(rows, scores)
+            return wording_outcomes(rows, scores, cfg)
+        extra = OmegaConf.to_container(cfg.study.wording_estimands, resolve=True)
+    write_estimates(cfg, out, run_info(cfg), transform, extra_estimands=extra)
 
 
 STAGES = {"run": run, "estimate": estimate, "curves": handover_curves}
