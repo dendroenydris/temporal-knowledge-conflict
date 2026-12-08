@@ -45,7 +45,7 @@ def load_model(cfg: Mapping, *, weights: bool = True) -> LanguageModel:
         system_message=cfg.get("system_message"), chat_template_kwargs=dict(cfg.get("chat_template_kwargs") or {}),
         forbidden_input_ids=list(cfg.get("forbidden_input_ids") or []),
         forbidden_generated_ids=list(cfg.get("forbidden_generated_ids") or []), name=cfg["name"],
-        generation_cap=cfg.get("generation_cap"))
+        generation_cap=cfg.get("generation_cap"), raw_prompt=cfg.get("raw_prompt", False))
 
 
 def load_tokenizer(cfg: Mapping):

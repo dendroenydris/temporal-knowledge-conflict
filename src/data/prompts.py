@@ -4,6 +4,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 
+from src.data.aliases import answer_key
+from src.utils.hashing import seeded_key
+
 FORMS = ("P0", "P1", "Pn")
 DEFAULT_TEMPLATES = Path(__file__).resolve().parents[2] / "configs/prompts/questions.yaml"
 
@@ -46,6 +49,45 @@ def recall_question(templates: Mapping, pid: str, *, role: str, subject: str) ->
 def recognition_question(templates: Mapping, pid: str, *, role: str, subject: str, year: int, answer: str) -> str:
     statement = relation_text(templates, "statement", pid, role=role, subject=subject, answer=answer)
     return templates["recognition"].format(year=year, statement=statement)
+
+
+def completion_query(templates, row):
+    """Year-first completion and exact character spans of its anchor and subject."""
+    year, subject = str(row["year"]), row["subject_surface"]
+    text = relation_text(templates, "completion", row["property_pid"],
+                                                  role=row.get("role") or "", subject=subject, year=year)
+    prefix = f"In {year}, "
+    start = len(prefix)
+    if not text.startswith(prefix + subject):
+        raise ValueError("completion template must start with the year and subject")
+    return text, {"Y": (3, 3 + len(year)), "S": (start, start + len(subject))}
+
+
+def completion_examples(rows, target, years, holders, canon, dictionary, seed):
+    """Five single-holder demonstrations, fixed for both endpoints of the target history."""
+    names = {answer_key(canon[h]) for h in holders}
+    aliases = dictionary["alias_to_identity"]
+    ambiguous = dictionary["ambiguous_aliases"]
+    valid = []
+    for row in rows:
+        a = row["applicability"]
+        gold = a["applicable_ids"]
+        if (row["year"] in years or row["subject_id"] == target["subject_id"]
+                or answer_key(row["subject_surface"]) == answer_key(target["subject_surface"])
+                or row["property_pid"] == target["property_pid"] or not a["evaluable"]
+                or len(gold) != 1 or set(a["uncertain_ids"]) - set(gold) or gold[0] in holders or gold[0] not in canon):
+            continue
+        name = answer_key(canon[gold[0]])
+        if name not in names and aliases.get(name) not in holders and not holders.intersection(ambiguous.get(name, ())):
+            valid.append((row, canon[gold[0]]))
+    out, subjects = [], set()
+    for row, name in sorted(valid, key=lambda x: seeded_key(seed, target["history_id"], x[0]["state_id"])):
+        if row["subject_id"] not in subjects:
+            subjects.add(row["subject_id"])
+            out.append((row, name))
+            if len(out) == 5:
+                return out
+    raise ValueError(f"fewer than five eligible demonstrations for {target['history_id']}")
 
 
 def with_answer_format(question: str, suffix: str | None) -> str:

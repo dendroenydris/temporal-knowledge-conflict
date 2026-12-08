@@ -9,7 +9,7 @@ from typing import Callable, Sequence
 import torch
 from torch import nn
 
-from src.interventions.edges import Blocking, causal_mask
+from src.interventions.edges import Blocking, causal_mask, sliding_window
 
 INPUT = "input"  # Patch.layer for the input of block 0 (the token embeddings) instead of a block output
 
@@ -135,7 +135,7 @@ def capture(model, prompts: Sequence[Sequence[int]], positions: Sequence[int] | 
         if edges and any(edges):
             stack.enter_context(Blocking(model, edges, width))
         if causal or (edges and any(edges)):
-            kw["attention_mask"] = causal_mask(len(ids), width, width, dev, dtype_of(model))
+            kw["attention_mask"] = causal_mask(len(ids), width, width, dev, dtype_of(model), window=sliding_window(model))
         for l in layers:
             stack.callback(model.layers[l].register_forward_hook(
                 lambda m, a, o, l=l: got.__setitem__(l, _hidden(o)[at].detach().float())).remove)

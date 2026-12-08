@@ -23,7 +23,7 @@ from typing import Callable, Sequence
 
 import torch
 
-from src.interventions.edges import Blocking, EdgeBlock, causal_mask
+from src.interventions.edges import Blocking, EdgeBlock, causal_mask, sliding_window
 from src.interventions.heads import HeadEdits
 from src.interventions.hooks import Patch, Patching, device_of, dtype_of
 
@@ -102,7 +102,8 @@ def run(model, rows: Sequence[Row], *, pad_id: int | None = None, prompt: Sequen
                 raise ValueError(f"prefix_kv: parts k|v|kv and positions inside [0, {prefix})")
 
     model_hf, dev, dtype = model.hf_model, device_of(model), dtype_of(model)
-    mask = (lambda n, q, kv: causal_mask(n, q, kv, dev, dtype)) if explicit_mask else (lambda n, q, kv: None)
+    window = sliding_window(model) if explicit_mask else None
+    mask = (lambda n, q, kv: causal_mask(n, q, kv, dev, dtype, window=window)) if explicit_mask else (lambda n, q, kv: None)
     stop_ids = set(stop_ids)
 
     def forward(ids, cache, n, q, kv, keep_last):

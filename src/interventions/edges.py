@@ -36,13 +36,19 @@ class EdgeBlock:
         return self.first_layer <= layer < self.end_layer
 
 
-def causal_mask(batch: int, queries: int, total: int, device, dtype) -> torch.Tensor:
-    """[batch, 1, queries, total] additive causal mask for the last ``queries`` positions of ``total``."""
-    m = torch.zeros(batch, 1, queries, total, device=device, dtype=dtype)
-    if queries > 1:
-        tri = torch.triu(torch.ones(queries, total, dtype=torch.bool, device=device), diagonal=total - queries + 1)
-        m[:, :, tri] = torch.finfo(dtype).min
-    return m
+def sliding_window(model):
+    config = model.hf_model.config
+    return getattr(getattr(config, "text_config", config), "sliding_window", None)
+
+
+def causal_mask(batch: int, queries: int, total: int, device, dtype, *, window=None) -> torch.Tensor:
+    """Additive causal mask for the last queries, retaining the native window if present."""
+    distance = torch.arange(total - queries, total, device=device)[:, None] - torch.arange(total, device=device)
+    blocked = distance < 0
+    if window is not None:
+        blocked |= distance >= window
+    return torch.zeros((batch, 1, queries, total), device=device, dtype=dtype).masked_fill(
+        blocked, torch.finfo(dtype).min)
 
 
 def attention_module(model, layer: int):

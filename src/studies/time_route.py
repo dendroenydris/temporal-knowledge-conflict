@@ -13,13 +13,14 @@ import pandas as pd
 from omegaconf import DictConfig, OmegaConf
 
 from src.core import table
-from src.core.answer.resolve import Resolver, load_names
+from src.core.answer.resolve import Resolver, load_names, name_surfaces
 from src.core.known import Known, saved_answer
 from src.core.outcomes import candidate_scores, first_divergent_margin, margin, outcome
 from src.core.predicates import known_at, unique_holder, wrong_period
 from src.core.stats import estimate
 from src.data.history import read_support
 from src.interventions import capture, record_heads
+from src.interventions.edges import EdgeBlock, PositionSet
 from src.interventions.heads import attention_layers, layer_matched_draws
 from src.methods.controls import gaussian_like, matched
 from src.studies.time_helpers import year_mean
@@ -27,13 +28,14 @@ from src.study import plans
 from src.study.arms import Arm, add, compose, cut, heads, set_state
 from src.scenarios.fictional import same_outside
 from src.study.runner import Study, Unit, estimate_tables, run_info, run_study
-from src.study.units import Questions, instruction_text
+from src.study.units import DATED_FORMS as FORM_NAMES, DATED_TEMPLATES as FORMS
+from src.study.units import Questions, final_dated_answers, final_correct, instruction_text
 from src.study.screen import Screen, Selection, best_window, requalified, screen_confirm, top_k
 from src.utils.formats import read_json
 from src.utils.hashing import seeded_int, seeded_key
 
 COLUMNS = {"cell": str, "code": str, "direction": int, "slot": int, "direct": str, "pre": str, "edit": str,
-           "screened_heads": int}
+           "screened_heads": int, "alias_tokens": dict, "year_gap": int}
 
 # route cells by the reading direction b of a unit: (time tokens, between span, subject) from b or from d
 CELLS = {"S_only": "bbd", "S_removed": "ddb", "direct_only": "dbb", "direct_removed": "bdd", "mid_only": "bdb",
@@ -52,7 +54,7 @@ def _per_unit(rows: pd.DataFrame, values: dict) -> pd.Series:
 @outcome
 def route_factorial(rows, scores, term, a="source", b="base", kind="full"):
     """Main effect or interaction of the 2^3 route cube on the margin s(a) - s(b)."""
-    m = candidate_scores(rows, scores, a, kind) - candidate_scores(rows, scores, b, kind)
+    m = margin(rows, scores, a, b, kind)
     out = {}
     for u, g in rows.assign(_m=m).groupby("unit", sort=False):
         y = {CODES[x]: v for x, v in zip(g["arm"], g["_m"]) if x in CODES and np.isfinite(v)}
@@ -176,8 +178,6 @@ def composition_gain(rows, scores, model, versus, kind="full"):
 
 # ---- run side: questions, the model's known states, the reader ----
 
-FORMS = {"year_first": "P0", "year_last": "P1"}
-FORM_NAMES = {value: form for form, value in FORMS.items()}
 
 
 class Route:
@@ -188,9 +188,18 @@ class Route:
         e = self.e = cfg.study
         self.lm = load_model(cfg.model)
         self.n = len(self.lm.layers)
-        self.qs = Questions(self.lm, list(e.inputs.materials), template=FORMS.values(), read_span="to_prompt_end",
+        roster = e.inputs.get("pair_roster")
+        self.roster = read_json(roster) if roster else None
+        completion = e.get("few_shot_completion")
+        if completion and self.roster is None:
+            raise ValueError("few-shot completion needs a fixed pair roster")
+        years = {p["history"]: p["times"] for p in self.roster} if completion else None
+        self.qs = Questions(self.lm, list(e.inputs.materials), template="P0" if completion else FORMS.values(),
+                            read_span="to_prompt_end", completion_years=years,
+                            completion_seed=int(e.seed) if completion else 0,
                             collision=False, dictionary=read_json(e.inputs.dictionary),
-                            key=lambda r: f"{r['template_id']}:{r['history_id']}:{r['year']}")
+                            key=lambda r: f"{r['template_id']}:{r['history_id']}:{r['year']}",
+                            name_caches=list(e.inputs.get("name_caches") or ()))
         self.q = self.qs.rows
         self.answers = plans.answer_labels(e.inputs.labels) if e.inputs.get("labels") else {}
         self.native_states = None
@@ -199,6 +208,8 @@ class Route:
             if native.empty:
                 raise ValueError(f"no planning rows in {e.inputs.known}")
             self.native_states = Known.from_rows(native).table
+        final = e.inputs.get("final_answers") or e.inputs.get("known")
+        self.final = final_dated_answers(final, cfg.model.name) if final and (e.get("year_gap") or e.get("access_restrictions")) else None
         self._states, self._resolver = {}, None
 
     def known(self, form: str) -> Known:
@@ -266,6 +277,7 @@ class Route:
 
     def engine(self, max_new=None):
         return {"max_new": self.e.max_new if max_new is None else max_new, "batch": self.e.batch,
+                "stop_text": self.qs.stop_text,
                 "first_divergent": bool(self.e.get("first_divergent"))}
 
 
@@ -278,11 +290,16 @@ def natives_screen(ctx: Route, wanted: dict) -> Screen:
     def unit(k, g):
         q = ctx.q[k]
         return Unit(k, q["subject_id"], list(ctx.pos(k).input_ids), labels={"gold": g}, data={"question": k},
-                    columns={"history": q["history_id"], "form": q.get("route_form") or FORM_NAMES[q["template_id"]],
+                    columns={"history": q["history_id"], "form": FORM_NAMES[q["template_id"]],
                              "time": int(q["year"])})
     units = lambda _: Study("natives", lambda: [unit(k, g) for k, g in wanted.items()], lambda u: [],
                             ctx.reader(list(wanted)), COLUMNS, ctx.engine())
-    return Screen("natives", units, requalified, "requalified")
+    def select(rows, scores, est):
+        if ctx.e.get("year_gap") is not None or ctx.e.get("access_restrictions"):
+            rows = rows[rows["done"].eq(True)]
+        return requalified(rows, scores, est)
+    return Screen("natives", units, select, "requalified",
+                  params={"complete": True} if ctx.e.get("year_gap") is not None or ctx.e.get("access_restrictions") else {})
 
 
 def candidates(sel: Selection, keys: dict) -> tuple[dict, dict] | None:
@@ -376,26 +393,53 @@ def directions(rows: pd.DataFrame, scores: pd.DataFrame) -> tuple[pd.DataFrame, 
     return pd.DataFrame(out), (pd.concat(sc, ignore_index=True) if sc else scores.iloc[:0])
 
 
+def read_directions(path, scores=None):
+    """Load route tables and expand their paired directions before estimating."""
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    if scores is not None and not Path(scores).is_file():
+        raise FileNotFoundError(scores)
+    return directions(table.read(path, "rows", COLUMNS),
+                      table.read(Path(scores) if scores is not None else path.with_name("scores.jsonl"), "scores"))
+
+
 # ---- cube: units, arms, studies ----
 
 def time_pairs(ctx: Route, form="year_first", limit=None) -> list[dict]:
     """Per subject one aligned pair of times with different single applicable holders, in hashed order."""
+    gap = ctx.e.get("year_gap")
+    if gap is not None and (not isinstance(gap, int) or gap < 1):
+        raise ValueError("year_gap must be a positive integer")
     s = ctx.known(form).states(where=[unique_holder, known_at] if ctx.e.known else [unique_holder])
+    if gap is not None or ctx.e.get("access_restrictions"):
+        # The final-resolver roster supersedes older development planning labels.
+        archive = (getattr(ctx, "final", None) or {}).get(FORMS[form])
+        if archive is None:
+            s = s[s["holder"].eq(s["answer"]) & s["relation"].eq("asked")]
+        else:
+            use = [a for a in archive.values() if final_correct(a)
+                   and key(form, a["history_id"], a["year"]) in ctx.q]
+            s = pd.DataFrame([{"subject": a["subject_id"], "history": a["history_id"], "time": a["year"],
+                               "holder": a["valid_ids"][0]} for a in use],
+                             columns=["subject", "history", "time", "holder"])
     out = []
-    for subj, g in s.groupby("subject", sort=True):
+    grouping = "history" if gap is not None else "subject"
+    for group, g in s.groupby(grouping, sort=True):
+        subj = g["subject"].iloc[0]
         hold = g.set_index(["history", "time"])["holder"]
         cand = [(h, a, b) for h, x in g.groupby("history") for a, b in combinations(sorted(x["time"]), 2)
-                if hold[h, a] != hold[h, b]]
+                if (gap is None or b - a == gap) and hold[h, a] != hold[h, b]]
         for h, a, b in sorted(cand, key=lambda c: seeded_key(ctx.e.seed_key, subj, *c)):
             ka, kb = key(form, h, a), key(form, h, b)
             if ctx.aligned(ka, kb):
                 prim = int(seeded_key(ctx.e.seed_key, h, a, b), 16) % 2
-                out.append({"pair": f"main:{subj}", "subject": subj, "history": h, "times": [a, b], "primary": prim,
-                            "keys": [ka, kb], "holders": [hold[(h, a)], hold[(h, b)]], "stratum": "main"})
+                out.append({"pair": f"main:{group}", "subject": subj, "history": h, "times": [a, b], "primary": prim,
+                            "keys": [ka, kb], "holders": [hold[h, a], hold[h, b]], "stratum": "main"})
                 break
-        if limit and len(out) >= limit:
+        if grouping == "subject" and limit and len(out) >= limit:
             break
-    return out
+    return plans.first_subjects(out, limit, subject=lambda u: u["subject"])
 
 
 def wrong_period_pairs(ctx: Route, form="year_first", limit=None) -> list[dict]:
@@ -430,6 +474,21 @@ def partner(ctx: Route, u, b) -> tuple | None:
 
 
 def cube_plan(ctx: Route) -> list[dict]:
+    if getattr(ctx, "roster", None) is not None:
+        if ctx.e.wrong_period or ctx.e.year_last or ctx.e.positive_controls:
+            raise ValueError("a fixed pair roster is for the main year-first pairs only")
+        units = []
+        for p in ctx.roster:
+            h, times, ks = p["history"], p["times"], p["keys"]
+            if (p["stratum"] != "main" or ks != [key("year_first", h, t) for t in times]
+                    or len(times) != 2 or len(set(p["holders"])) != 2
+                    or (ctx.e.year_gap is not None and times[1] - times[0] != ctx.e.year_gap)
+                    or any(ctx.q[k]["subject_id"] != p["subject"] or ctx.q[k]["applicability"]["applicable_ids"] != [g]
+                           for k, g in zip(ks, p["holders"], strict=True))):
+                raise ValueError(f"invalid fixed pair {p['pair']}")
+            if ctx.aligned(*ks):
+                units.append(p)
+        return plans.require(units, "aligned roster pair")
     units = time_pairs(ctx, limit=ctx.e.limit)
     if ctx.e.wrong_period:
         units += wrong_period_pairs(ctx, limit=ctx.e.limit)
@@ -468,7 +527,59 @@ def pair_unit(ctx, u, sel, form="year_first", keys=None, b=None) -> Unit | None:
     uid = u["pair"] + (":P1" if form == "year_last" else "") + ("" if b is None else f":{b}")
     return Unit(uid, u["subject"], list(ctx.pos(keys[i]).input_ids), got[1], got[0],
                 {"history": u["history"], "form": form, "stratum": u["stratum"], "time": u["times"][i],
-                 "source_time": u["times"][1 - i]}, {"keys": keys, "plan": u, "question": keys[i], "source": keys[1 - i]})
+                 "source_time": u["times"][1 - i], "year_gap": abs(u["times"][1] - u["times"][0])},
+                {"keys": keys, "plan": u, "question": keys[i], "source": keys[1 - i]})
+
+
+ACCESS = ("full", "both", "subject", "final", "none")
+
+
+def year_access(pos, layers):
+    """Keep the original causal edges except the specified later queries to the year."""
+    keys = tuple(pos.year)
+    subject = set(pos.subject)
+    final = {pos.final}
+    later = set(range(max(keys) + 1, len(pos.input_ids)))
+    for kind, allowed in zip(ACCESS, (later, subject | final, subject, final, set())):
+        blocked = tuple(sorted(later - allowed))
+        yield kind, (() if not blocked else (EdgeBlock(PositionSet(blocked), PositionSet(keys), 0, layers),))
+
+
+def access_candidates(ctx, u, surfaces):
+    """Score the paired holder or the configured schedule competitor on access arms."""
+    bank, eligible = {}, True
+    for i, k in enumerate(u.data["keys"]):
+        labels = (u.labels[f"h{i}"], u.labels[f"h{1 - i}"])
+        tokens, canon = {}, []
+        for q in labels:
+            entry = surfaces[q]
+            canonical = ctx.qs.continuation(k, entry["canonical"])[0]
+            canon.append(canonical)
+            tokens[q] = sorted({canonical, *(ctx.qs.continuation(k, a)[0] for a in entry["aliases"])})
+        eligible &= len(set(canon)) == len(canon)
+        bank[k] = tokens
+    if not eligible:
+        return False
+    u.data["access_aliases"] = bank
+    u.columns["alias_tokens"] = bank[u.data["keys"][0]]
+    u.candidates.update({f"token:{i}": [i] for xs in u.columns["alias_tokens"].values() for i in xs})
+    return True
+
+
+def with_aliases(u, arm, k):
+    aliases = u.data["access_aliases"][k]
+    candidates = {**{q: x for q, x in u.candidates.items() if not q.startswith("token:")},
+                  **{f"token:{t}": [t] for xs in aliases.values() for t in xs}}
+    return replace(arm, candidates=candidates, columns={**arm.columns, "alias_tokens": aliases})
+
+
+def access_arms(ctx, u):
+    for i, k in enumerate(u.data["keys"]):
+        if k not in u.data["access_aliases"]:
+            continue
+        for name, edges in year_access(ctx.pos(k), ctx.n):
+            a = cut(f"access_{name}/{i}", edges, direction=i)
+            yield with_aliases(u, on(ctx, a, k), k)
 
 
 def cube_arms(ctx: Route, u: Unit) -> list[Arm]:
@@ -489,6 +600,9 @@ def cube_arms(ctx: Route, u: Unit) -> list[Arm]:
             write(ctx, "pc_time", b, "time", d, [1], op="set_state", source="time", direction=i),
             write(ctx, "pc_subject", b, "subject", k, op="set_state", source="partner", direction=i),
             write(ctx, "pc_subject_l1", b, "subject", k, [1], op="set_state", source="partner", direction=i))]
+    if "access_aliases" in u.data:
+        out = [with_aliases(u, a, keys[int(a.columns["code"][0])]) if a.columns.get("code") else a for a in out]
+        out.extend(access_arms(ctx, u))
     return out
 
 
@@ -519,10 +633,22 @@ def mean_arms(ctx: Route, u: Unit) -> list[Arm]:
 def cube_study(ctx: Route, units) -> Study:
     def confirm(sel):
         us = [pair_unit(ctx, u, sel["natives"]) for u in units]
+        if ctx.e.get("access_restrictions"):
+            ctx.lm.require_edge_blocks()
+            if ctx.e.source != "time":
+                raise ValueError("access restrictions require the date-swap cube")
+            panel = [u for u in us if u is not None and u.columns["stratum"] == "main"]
+            holders = {q for u in panel for q in list(u.labels.values())[:2]}
+            canon = {q: ctx.qs.canon[q] for q in holders}
+            surfaces = name_surfaces(holders, list(ctx.e.inputs.name_caches),
+                                     fallback={q: {"canonical": x, "aliases": []} for q, x in canon.items()}, labels=canon)
+            for u in panel:
+                access_candidates(ctx, u, surfaces)
         if ctx.e.source == "time":
             us += [pair_unit(ctx, u, sel["natives"], "year_last", u["year_last"]) for u in units if u.get("year_last")]
         us = [x for x in us if x is not None]
-        return Study(ctx.e.name, lambda: us, lambda x: cube_arms(ctx, x), ctx.reader(wanted(units)), COLUMNS, ctx.engine())
+        return Study(ctx.e.name, lambda: us, lambda x: cube_arms(ctx, x), ctx.reader(wanted(units)),
+                     COLUMNS, ctx.engine(ctx.e.get("confirm_max_new")))
     return confirm
 
 
@@ -1054,7 +1180,7 @@ def run(cfg: DictConfig, out: Path) -> None:
         return learned_scan(Learned(cfg), out, info)
     ctx = Route(cfg)
     v = ctx.e.variant
-    if v == "composition":
+    if v == "composition" or ctx.e.get("access_restrictions"):
         ctx.lm.require_edge_blocks()
     if v in ("site_scan", "heads"):
         limit = None if ctx.e.get("template_forms") else ctx.e.limit
@@ -1079,8 +1205,32 @@ def estimate_stage(cfg: DictConfig, out: Path) -> None:
     path = Path(e.inputs.get("rows") or out / e.get("estimate_from", "confirm") / "rows.jsonl")
     if not e.estimands or not path.exists():
         return
-    rows, scores = directions(table.read(path, "rows", COLUMNS), table.read(path.with_name("scores.jsonl"), "scores"))
-    est = estimate_tables(rows, scores, OmegaConf.to_container(e.estimands, resolve=True), out, B=int(e.B),
+    rows, scores = read_directions(path)
+    specs = OmegaConf.to_container(e.estimands, resolve=True)
+    if e.get("year_gap") is not None:
+        specs.append({"name": "exact_gap_margin_gain", "statistic": "difference", "value": {"margin": ["source", "base"]},
+                      "arm": {"arm": list(CELLS), "year_gap": int(e.year_gap)},
+                      "against": "native", "by": ["model", "form", "stratum", "arm"]})
+    if e.get("access_restrictions") and rows["arm"].eq("access_none").any():
+        bank = table.score_bank(scores)
+        def alias_margin(r):
+            values = bank.get(r["row"], {})
+            if not isinstance(r["alias_tokens"], dict):
+                return np.nan
+            a, b = (max((values.get(f"token:{i}", np.nan) for i in r["alias_tokens"][r["labels"][role]]), default=np.nan)
+                    for role in ("base", "source"))
+            return a - b
+        rows["alias_margin"] = rows.apply(alias_margin, axis=1)
+        cells = rows[rows["arm"].isin(f"access_{a}" for a in ACCESS)].pivot(
+            index=["model", "form", "unit"], columns="arm", values="alias_margin").dropna()
+        subject = cells["access_subject"] - cells["access_none"]
+        final = cells["access_final"] - cells["access_none"]
+        cells = cells.assign(access_sum=subject + final,
+                             access_interaction=cells["access_both"] - cells["access_none"] - subject - final)
+        rows = rows.merge(cells[["access_sum", "access_interaction"]], on=["model", "form", "unit"], how="left")
+        rows.loc[rows["access_sum"].isna(), "alias_margin"] = np.nan
+        specs += OmegaConf.to_container(e.access_estimands, resolve=True)
+    est = estimate_tables(rows, scores, specs, out, B=int(e.B),
                           seed=int(e.seed), run=run_info(cfg))
     if e.get("routing"):
         criterion_selection(est, e, out)

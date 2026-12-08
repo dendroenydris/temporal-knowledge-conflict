@@ -30,8 +30,8 @@ class Questions:
 
     def __init__(self, model, materials, *, template="P1", instruction=None, read="after_time", year="digits", cue=None,
                  answer_format="default", name_caches=(), histories=None, read_span="body_plus_final", collision=True,
-                 dictionary=None, key=lambda r: r["state_id"]):
-        from src.data.prompts import AnswerFormat
+                 dictionary=None, key=lambda r: r["state_id"], completion_years=None, completion_seed=0):
+        from src.data.prompts import AnswerFormat, load_templates
         self.model, self.template, self.instruction, self.read_rule, self.year = model, template, instruction, read, year
         self.read_span, self.collision, self.name_caches = read_span, collision, name_caches
         forms = {template} if isinstance(template, str) else set(template)
@@ -41,8 +41,19 @@ class Questions:
         self.histories = sorted(histories or {r["history_id"] for r in self.rows.values()})
         self.canon = {c["candidate_id"]: c["canonical"] for v in self.inv.values() for c in v["historical"]}
         self.answer = AnswerFormat(answer_format)
-        self.stop_text = self.answer.stop_text(model.tokenizer)
+        self.completion_years, self.completion_seed = completion_years, completion_seed
+        self.completion_templates = load_templates() if completion_years is not None else None
+        self.raw = bool(completion_years is not None or model.raw_prompt)
+        self.stop_text = self.end_of_line if self.raw else self.answer.stop_text(model.tokenizer)
+        self._demos = {}
         self.cue, self._pos = cue, {}
+
+    def end_of_line(self, tokens):
+        return "\n" in self.model.answer_text(tokens).lstrip()
+
+    def answer_text(self, tokens):
+        text = self.model.answer_text(tokens)
+        return text.lstrip().partition("\n")[0] if self.raw else text
 
     @cached_property
     def resolver(self):
@@ -53,6 +64,18 @@ class Questions:
         if sid not in self._pos:
             from src.interventions import prompt_positions, schedule_literals
             row = self.rows[sid]
+            if self.completion_templates is not None:
+                from src.data.prompts import completion_examples, completion_query
+                h = row["history_id"]
+                if h not in self._demos:
+                    demos = completion_examples(self.rows.values(), row, self.completion_years[h], self.holders(sid),
+                                                self.canon, self.dictionary, self.completion_seed)
+                    self._demos[h] = "".join(f"{completion_query(self.completion_templates, d)[0]} {a}.\n"
+                                             for d, a in demos)
+                text, spans = completion_query(self.completion_templates, row)
+                pos = prompt_positions(self.model, "P0", text, spans, self.read_span, prefix=self._demos[h], raw=True)
+                self._pos[sid] = pos
+                return pos
             text = instruction_text(row["text"], self.instruction) if self.instruction else row["text"]
             lit = schedule_literals({**row, "text": text})
             template = row["template_id"]
@@ -86,7 +109,10 @@ class Questions:
         return [ia[p] for p in self.R(a)] == [ib[p] for p in o.R(b)]
 
     def conts(self, sid, qids) -> list[list[int]]:
-        return [self.model.continuation_ids(self.ids(sid), self.answer.emitted(self.canon[q])) for q in qids]
+        return [self.continuation(sid, self.answer.emitted(self.canon[q])) for q in qids]
+
+    def continuation(self, sid, text):
+        return self.model.continuation_ids(self.ids(sid), (" " if self.raw else "") + text)
 
     def holders(self, sid) -> set:
         return {c["candidate_id"] for c in self.inv[self.rows[sid]["history_id"]]["historical"]}
@@ -96,7 +122,7 @@ class Questions:
         from src.core.answer.classify import score_answer
         if set(tokens) & set(self.model.forbidden_generated_ids):
             return {"done": done, "missing": "mode_violation"}
-        text, row = self.model.answer_text(tokens), self.rows[sid]
+        text, row = self.answer_text(tokens), self.rows[sid]
         s = score_answer(text, dictionary=self.dictionary, holders=self.holders(sid) | {x for x in extra if x},
                          resolver=resolver or self.resolver, applicability=row["applicability"],
                          answer_format=self.answer.name, truncated=not done, subject=row.get("subject_surface"))

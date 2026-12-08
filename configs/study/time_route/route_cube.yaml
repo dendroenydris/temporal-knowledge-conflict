@@ -13,6 +13,8 @@ variant: cube
 inputs:
   materials: ["${paths.data_dir}/rebound/sample", "${paths.data_dir}/rebound/census_remainder"]
   known: ${study_run:answers/planning_labels,${model.name}}/rows.jsonl
+  final_answers: null  # exact-gap and access arms can read an independent final-resolver archive
+  pair_roster: null    # replay these pair candidates, screening both endpoints anew
   labels: null         # optional labels in the recorded time_indexed_qa format
   support: "${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl"
   dictionary: "${paths.data_dir}/support/identity-dictionary.json"
@@ -46,3 +48,16 @@ estimands:
      against: native, by: [model, form]}
   - {name: twin_hit_effect, statistic: difference, value: hit:source, arm: {op: route_cell, control_kind: norm},
      against: native, by: [model, form, stratum, cell]}
+# When set, select one aligned correct/correct pair per history at this exact gap.
+year_gap: null
+access_restrictions: false
+few_shot_completion: false
+access_estimands:
+  - &gains {name: access_gain, statistic: difference, value: column:alias_margin,
+     arm: {arm: [access_subject, access_final, access_both, access_full]}, against: access_none, by: [arm]}
+  - {<<: *gains, name: access_full_minus_both, arm: access_full, against: access_both, by: []}
+  - {<<: *gains, name: access_subject_share, statistic: ratio, arm: access_subject, by: [],
+     denominator: {arm: access_full, against: null, value: column:access_sum}, params: {min_abs_mean_denominator: 0.05}}
+  - {name: access_gain_sum, arm: access_full, value: column:access_sum}
+  - {name: access_interaction, arm: access_full, value: column:access_interaction}
+  - {<<: *gains, name: access_full_string_gain, value: {margin: [base, source]}}

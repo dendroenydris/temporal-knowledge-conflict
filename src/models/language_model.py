@@ -75,7 +75,8 @@ class LanguageModel:
     def __init__(self, *, hf_model, tokenizer, layers, layer_kinds: Sequence[str], end_of_turn_id: int,
                  stop_token_ids: Sequence[int], system_message: str | None = None,
                  chat_template_kwargs: Mapping | None = None, forbidden_input_ids: Sequence[int] = (),
-                 forbidden_generated_ids: Sequence[int] = (), name: str = "model", generation_cap: int | None = None):
+                 forbidden_generated_ids: Sequence[int] = (), name: str = "model", generation_cap: int | None = None,
+                 raw_prompt: bool = False):
         if len(layer_kinds) != len(layers):
             raise ValueError("one layer kind per decoder layer")
         self.hf_model = hf_model
@@ -90,6 +91,7 @@ class LanguageModel:
         self.forbidden_generated_ids = frozenset(forbidden_generated_ids)
         self.name = name
         self.generation_cap = generation_cap
+        self.raw_prompt = raw_prompt
 
     # ---- architecture ----
 
@@ -137,13 +139,16 @@ class LanguageModel:
         system = [] if self.system_message is None else [{"role": "system", "content": self.system_message}]
         return system + [{"role": "user", "content": text}]
 
+    def render_prompt(self, text: str, *, raw: bool = False) -> str:
+        return (self.tokenizer.bos_token or "") + text if raw or self.raw_prompt else self.render_chat(text)
+
     def tokenize(self, text: str, spans: Mapping[str, str | None] | None = None) -> TokenizedPrompt:
         """Render ``text`` as a user turn and map each named literal of ``spans`` to its token range.
         A literal must occur exactly once in ``text``."""
-        rendered = self.render_chat(text)
+        rendered = self.render_prompt(text)
         encoded = self.tokenizer(rendered, add_special_tokens=False, return_offsets_mapping=True)
         input_ids = list(encoded["input_ids"])
-        if input_ids != self._chat_ids(text):
+        if not self.raw_prompt and input_ids != self._chat_ids(text):
             raise ValueError("chat template text and token paths disagree")
         if set(input_ids) & self.forbidden_input_ids:
             raise ValueError("prompt contains a token outside the model's text-only input")

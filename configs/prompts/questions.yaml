@@ -3,6 +3,7 @@
 # time-indexed QA experiment.
 person_relations: [P6, P35, P488, P1308, P169, P1037, P286]
 person:
+  completion: "In {year}, {subject}'s {role} was"
   P0: "In {year}, who was the {role} of {subject}? Reply with only the person's full name."
   P1: "Who was the {role} of {subject} in {year}? Reply with only the person's full name."
   Pn: "Who was the {role} of {subject}? Reply with only the person's full name."
@@ -10,36 +11,42 @@ person:
   statement: "{answer} was the {role} of {subject}"
 relations:
   P102:
+    completion: "In {year}, {subject} was a member of the political party"
     P0: "In {year}, which political party was {subject} a member of? Reply with only the party name."
     P1: "Which political party was {subject} a member of in {year}? Reply with only the party name."
     Pn: "Which political party was {subject} a member of? Reply with only the party name."
     recall: "List all political parties that {subject} has been a member of."
     statement: "{subject} was a member of the political party {answer}"
   P108:
+    completion: "In {year}, {subject} worked for"
     P0: "In {year}, what was the employer of {subject}? Reply with only the employer name."
     P1: "What was the employer of {subject} in {year}? Reply with only the employer name."
     Pn: "What was the employer of {subject}? Reply with only the employer name."
     recall: "List all employers that {subject} has had."
     statement: "{subject} had the employer {answer}"
   P127:
+    completion: "In {year}, {subject} was owned by"
     P0: "In {year}, who or what owned {subject}? Reply with only the owner name."
     P1: "Who or what owned {subject} in {year}? Reply with only the owner name."
     Pn: "Who or what owns {subject}? Reply with only the owner name."
     recall: "List all owners that {subject} has had."
     statement: "{subject} was owned by {answer}"
   P463:
+    completion: "In {year}, {subject} was a member of"
     P0: "In {year}, which organization was {subject} a member of? Reply with only the organization name."
     P1: "Which organization was {subject} a member of in {year}? Reply with only the organization name."
     Pn: "Which organization was {subject} a member of? Reply with only the organization name."
     recall: "List all organizations that {subject} has been a member of."
     statement: "{subject} was a member of the organization {answer}"
   P54:
+    completion: "In {year}, {subject} played for"
     P0: "In {year}, which sports team was {subject} a member of? Reply with only the team name."
     P1: "Which sports team was {subject} a member of in {year}? Reply with only the team name."
     Pn: "Which sports team was {subject} a member of? Reply with only the team name."
     recall: "List all sports teams that {subject} has been a member of."
     statement: "{subject} was a member of the sports team {answer}"
   P749:
+    completion: "In {year}, {subject}'s parent organization was"
     P0: "In {year}, what was the parent organization of {subject}? Reply with only the organization name."
     P1: "What was the parent organization of {subject} in {year}? Reply with only the organization name."
     Pn: "What was the parent organization of {subject}? Reply with only the organization name."

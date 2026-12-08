@@ -1,0 +1,9 @@
+defaults:
+  - llama3_8b
+  - _self_
+name: llama3_8b_base
+checkpoint: meta-llama/Meta-Llama-3-8B
+revision: 8cde5ca8380496c9a6cc7ef3a8b46a0372a1d920
+raw_prompt: true
+end_of_turn_id: 128001
+stop_token_ids: [128001]

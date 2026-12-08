@@ -455,6 +455,8 @@ def ratio(rows, scores, e, cell, B, seed):
         W[:, ix] = rng.multinomial(len(ix), np.full(len(ix), 1 / len(ix)), size=B)
     S = {c: np.r_[x.sum(), W @ x] for c in per for x in [per[c].to_numpy(float)]}
     ok = (S["d0"] != 0) & ((S["d1"] != 0) if "d1" in S else True)
+    if floor := p.get("min_abs_mean_denominator"):
+        ok &= np.abs(S["d0"]) >= n * float(floor)
     with np.errstate(divide="ignore", invalid="ignore"):
         stat = S["n0"] / S["d0"]
         if "d1" in S:

@@ -155,16 +155,21 @@ def schedule_literals(row) -> dict:
             "R": role if role and row["text"].count(role) == 1 else None}
 
 
-def prompt_positions(model, form: str, text: str, literals: dict, read_span: str = "to_prompt_end") -> PromptPositions:
-    """Positions of `text` rendered as a user turn with unique placeholder `literals`."""
-    rendered = model.render_chat(text)
+def prompt_positions(model, form: str, text: str, literals: dict, read_span: str = "to_prompt_end", *,
+                     prefix: str = "", raw: bool = False) -> PromptPositions:
+    """Positions of the query, with literals or query-local character spans, excluding demonstrations."""
+    rendered = model.render_prompt(prefix + text, raw=raw)
     encoded = model.tokenizer(rendered, add_special_tokens=False, return_offsets_mapping=True)
-    start = rendered.find(text)
+    start = rendered.find(prefix + text)
     if start < 0:
         raise ValueError("rendered chat template does not contain the question")
+    start += len(prefix)
     spans = {}
     for name, literal in literals.items():
         if literal:
+            if isinstance(literal, tuple):
+                spans[name] = tuple(start + i for i in literal)
+                continue
             if text.count(literal) != 1:
                 raise ValueError(f"placeholder {name} literal {literal!r} must occur exactly once")
             lo = start + text.index(literal)
