@@ -18,5 +18,5 @@ def scaled_write(h, direction, lam):
 def project(v: torch.Tensor, B: torch.Tensor, part: str) -> torch.Tensor:
     """The part of v in the row space of B ("in") or orthogonal to it ("out")."""
     c = coords(v, B)
-    p = c @ B.to(c.dtype)
+    p = c @ B.to(c.device, c.dtype)
     return p if part == "in" else v.float() - p

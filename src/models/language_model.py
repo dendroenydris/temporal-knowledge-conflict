@@ -9,7 +9,9 @@ from __future__ import annotations
 import contextlib
 import copy
 import gc
+import logging
 import math
+from collections import Counter
 from dataclasses import dataclass
 from typing import Mapping, Sequence
 
@@ -19,6 +21,7 @@ ATTENTION = "attention"
 LINEAR_ATTENTION = "linear_attention"
 MAX_PREFILL_TOKENS = 32768  # padded prompt tokens per prefill when scoring is packed by rows
 ROWS_PER_BATCH = 1024       # continuation rows per packed scoring batch
+logger = logging.getLogger(__name__)
 
 # Linear projections a LoRA adapter is attached to, by the block they sit in.
 LORA_LEAVES = {
@@ -256,18 +259,21 @@ class LanguageModel:
         cont_ids = [[self.continuation_ids(p, text) for text in texts] for p, texts in zip(ids, continuations)]
         order = sorted(range(len(ids)), key=lambda i: len(ids[i]))
         packed = []
+        retries = Counter()
         for begin, end in pack_by_rows([(len(ids[i]), len(cont_ids[i])) for i in order], rows_per_batch,
                                        max_prefill_tokens):
             part = order[begin:end]
             packed += self._terms_halving_on_oom([ids[i] for i in part], [cont_ids[i] for i in part], chunk,
-                                                 max_prefill_tokens)
+                                                 max_prefill_tokens, retries)
+        if retries:
+            logger.warning("Scorer OOM: %d batch reductions: %s", sum(retries.values()), dict(retries))
         terms = [None] * len(ids)
         for i, t in zip(order, packed):
             terms[i] = t
         return [[_score(text, cont, row) for text, cont, row in zip(texts, conts, rows)]
                 for texts, conts, rows in zip(continuations, cont_ids, terms)]
 
-    def _terms_halving_on_oom(self, prompts, conts, chunk, max_prefill_tokens):
+    def _terms_halving_on_oom(self, prompts, conts, chunk, max_prefill_tokens, retries):
         try:
             return self._prefix_cached_terms(prompts, conts, chunk)
         except RuntimeError as exc:
@@ -280,12 +286,15 @@ class LanguageModel:
             torch.cuda.empty_cache()
         if len(prompts) > 1:
             half = max(1, sum(map(len, conts)) // 2)
+            retries[f"rows_per_batch={half}"] += 1
             return [t for begin, end in pack_by_rows([(len(p), len(c)) for p, c in zip(prompts, conts)], half,
                                                      max_prefill_tokens)
                     for t in self._terms_halving_on_oom(prompts[begin:end], conts[begin:end], chunk,
-                                                        max_prefill_tokens)]
+                                                        max_prefill_tokens, retries)]
         if chunk > 1:
-            return self._terms_halving_on_oom(prompts, conts, max(1, chunk // 2), max_prefill_tokens)
+            half = max(1, chunk // 2)
+            retries[f"chunk={half}"] += 1
+            return self._terms_halving_on_oom(prompts, conts, half, max_prefill_tokens, retries)
         raise torch.OutOfMemoryError("out of memory scoring a single prompt with a single continuation chunk")
 
     @torch.no_grad()

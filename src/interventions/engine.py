@@ -198,7 +198,9 @@ def _run_batch(model, forward, rows, part, prompts, conts, caps, pre, heads_of, 
         c2.reorder_cache(torch.tensor([b for b, _ in chunk], dtype=torch.long, device=dev))
         with torch.no_grad(), _contexts(model, rows, [part[b] for b, _ in chunk], T, heads, prefill=False):
             logits = forward(feed, c2, len(chunk), Lc - 1, T + Lc - 1, False).logits
-        lp = torch.where(live, torch.log_softmax(logits.float(), -1).gather(-1, tok[..., None])[..., 0], 0.0)
+        lp = torch.stack([torch.log_softmax(logits[:, j].float(), -1).gather(-1, tok[:, j, None])[:, 0]
+                          for j in range(Lc - 1)], 1)  # one position at a time: float32 is [rows, vocabulary]
+        lp = torch.where(live, lp, 0.0)
         acc = first[torch.tensor([b for b, _ in chunk], device=dev), torch.tensor([c[0] for c in cs], device=dev)]
         for j in range(Lc - 1):  # float32, in token order
             acc = acc + lp[:, j]
@@ -254,10 +256,11 @@ def _score_chunks(model, conts, score_chunk):
     if Lc <= 1:
         return []
     V = model.hf_model.get_output_embeddings().weight.shape[0]
+    tails = [[(b, k) for k, c in enumerate(cs) if len(c) > 1] for b, cs in enumerate(conts)]
+    scored = [ix for ix in tails if ix]
     if score_chunk is not None:
-        scored = [b for b, cs in enumerate(conts) if cs]
-        return [([(b, k) for b in scored[s:s + score_chunk] for k in range(len(conts[b]))], Lc)
+        return [([pair for ix in scored[s:s + score_chunk] for pair in ix], Lc)
                 for s in range(0, len(scored), score_chunk)]
-    pairs = [(b, k) for b, cs in enumerate(conts) for k in range(len(cs))]
+    pairs = [pair for ix in scored for pair in ix]
     step = max(1, SCORE_ELEMENTS // ((Lc - 1) * V))
     return [(pairs[s:s + step], Lc) for s in range(0, len(pairs), step)]
