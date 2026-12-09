@@ -1,9 +1,12 @@
 module: src.reanalysis.holder_choice
 name: holder_choice
 stages: [analyse]
+choice_only: false
 inputs:
   answers: ${study_run:answers/planning_labels,${model.name}}/rows.jsonl
   answer_scores: ${study_run:answers/planning_labels,${model.name}}/scores.jsonl
+  outcomes: null
+  undated: null
   holder_popularity: ${paths.data_dir}/metadata/holder-popularity.jsonl
   subject_views: ${paths.data_dir}/cohort/frame.csv
   timelines: ${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl

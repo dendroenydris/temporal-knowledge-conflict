@@ -1,0 +1,11 @@
+module: src.reanalysis.route_by_gap
+stages: [analyse]
+inputs:
+  rows: ${first_file:${study_run:time_route/route_cube,${model.name}}/rows.jsonl,${study_run:time_route/route_cube,${model.name}}/confirm/rows.jsonl}
+  scores: ${first_file:${study_run:time_route/route_cube,${model.name}}/scores.jsonl,${study_run:time_route/route_cube,${model.name}}/confirm/scores.jsonl}
+  estimands: ${paths.root}/configs/study/time_route/route_cube.yaml
+form: year_first
+gaps: [2]
+endpoints: [cell_over_time, cell_over_time_hit, twin_over_time, twin_hit_effect, three_way]
+B: 10000
+seed: 20261114

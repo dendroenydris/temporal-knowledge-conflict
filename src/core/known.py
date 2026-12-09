@@ -64,6 +64,13 @@ PLANNING_RELATIONS = {c: relation(c) for c in ("correct", "wrong_period")}
 LEGACY_CATEGORIES = {v: k for k, v in PLANNING_RELATIONS.items()}
 
 
+def completed_answer(row):
+    """Whether an observed generation can supply answer-dependent scores or labels."""
+    return (not row.get("missing") and not row.get("technical")
+            and row.get("done") is not False
+            and "truncated" not in (row.get("completion"), row.get("answer_form"), row.get("category")))
+
+
 def applicability(row, tier="primary"):
     """Read the selected applicability set; an explicit empty list stays empty."""
     if tier == "primary":

@@ -185,6 +185,29 @@ def percentile_interval(draws, bounds=(0.025, 0.975)):
     return tuple(float(v) for v in np.quantile(valid, bounds)) if valid.size else (None, None)
 
 
+def bootstrap_unit_weights(groups, B, rng):
+    """Full-sample weights followed by multinomial resamples within unit groups."""
+    groups = list(groups)
+    W = np.ones((B + 1, len(groups)))
+    indices = defaultdict(list)
+    for i, g in enumerate(groups):
+        indices[g].append(i)
+    _multinomial_weights(W[1:], indices.values(), rng)
+    return W
+
+
+def _multinomial_weights(W, indices, rng):
+    for ix in indices:
+        W[:, ix] = rng.multinomial(len(ix), np.full(len(ix), 1 / len(ix)), size=len(W))
+    return W
+
+
+def divide(num, den, *, positive=False):
+    """A missing ratio for a zero (or, when requested, nonpositive) denominator."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(den > 0 if positive else den != 0, np.divide(num, den), np.nan)
+
+
 def percentile_boot(values, B: int, rng, *, weights=None, strata=None, stat=None):
     """(estimate, lo, hi, [B] draws) of the (weighted) mean of one value per unit, or of stat(values), with a 95%
     percentile interval over unit resamples (within `strata`); `rng` a Generator or a seed. None without units."""
@@ -449,10 +472,9 @@ def ratio(rows, scores, e, cell, B, seed):
         est, lo, hi = boot((per["n0"] / per["d0"]).to_numpy(float), B, seed)
         return est, lo, hi, len(per), n_r, n_miss, recs
     rng, n = np.random.default_rng(seed), len(per)
-    W = np.zeros((B, n))
-    for g in [None] if strata is None else sorted(set(strata.tolist()), key=str):   # multinomial unit counts
-        ix = np.arange(n) if g is None else np.flatnonzero(strata == g)
-        W[:, ix] = rng.multinomial(len(ix), np.full(len(ix), 1 / len(ix)), size=B)
+    groups = [None] if strata is None else sorted(set(strata.tolist()), key=str)
+    indices = (np.arange(n) if g is None else np.flatnonzero(strata == g) for g in groups)
+    W = _multinomial_weights(np.zeros((B, n)), indices, rng)
     S = {c: np.r_[x.sum(), W @ x] for c in per for x in [per[c].to_numpy(float)]}
     ok = (S["d0"] != 0) & ((S["d1"] != 0) if "d1" in S else True)
     if floor := p.get("min_abs_mean_denominator"):

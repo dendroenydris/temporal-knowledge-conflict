@@ -1,0 +1,9 @@
+# Offset wording, natural literal errors versus dose-screened induced literal errors.
+defaults:
+  - /study/time_write/misresolution_calibration@_here_
+  - _self_
+name: origin_calibration
+stages: [run]
+origin: {natural_limit: 120, induced_limit: 40, attempts: 100, screen_batch: 64, min_subjects: "${study.origin_min_subjects.${model.name}}"}
+origin_min_subjects: {llama3_8b: 0, ministral3_8b: 0, qwen35_9b: 30}
+margin_sampling: {cuts: [-4, -2, -1, 0], doses: [0.25, 0.5, 0.75, 1.0], subjects_per_bin: 16}

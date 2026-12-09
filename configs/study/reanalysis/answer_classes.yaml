@@ -3,6 +3,7 @@ stages: [analyse]
 inputs:
   answers: ${study_run:answers/planning_labels,${model.name}}/rows.jsonl
   answer_scores: ${study_run:answers/planning_labels,${model.name}}/scores.jsonl
+  outcomes: null
   rows: null
   nonanswers: null
   name_labels: ${paths.root}/configs/data/labels/unsupported-names.jsonl

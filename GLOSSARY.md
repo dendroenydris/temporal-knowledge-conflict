@@ -330,6 +330,16 @@ both role and year (the opposite corner).
 
 **Reanalysis**: a table-based study under `study=reanalysis/<name>` that computes estimates from saved study tables across models on the CPU, with no model forward.
 
+**Write-only success / net success**: on paired treatment and dose-control generations, write-only success is a
+correct treatment with an incorrect control. Net success is the treatment hit minus the control hit.
+
+**Time-misresolution scenario**: a conditional share of wrong-period states. It assigns eligibility by production
+elsewhere, calibrated write-only sensitivity, or an alternate-form or treatment witness. These are assumption-dependent
+ceilings, not estimates of which individual answers were caused by a time error.
+
+**Exposure suffix / terminal run**: the final two A/B slots of a fork schedule and the number of consecutive slots
+ending in the same holder. In the two-holder schedules, the run length is also the lag since the other holder's last slot.
+
 **Frozen-frame fraction**: the write-induced margin change relative to the native change, computed either as a ratio
 of adapter-block means or as a mean of each block's own ratio.
 

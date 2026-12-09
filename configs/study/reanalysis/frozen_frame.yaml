@@ -1,0 +1,14 @@
+module: src.reanalysis.frozen_frame
+stages: [analyse]
+inputs:
+  readouts: ${first_file:${study_run:time_frame/adapter_reuse_band,${model.name}}/pair_readouts.jsonl,${study_run:time_frame/adapter_reuse,${model.name}}/pair_readouts.jsonl}
+sites: [R]
+B: 10000
+seed: 20261209
+estimands:
+  - &fraction {name: pooled_fraction, statistic: ratio, value: column:delta,
+     arm: {control: false}, denominator: {value: column:native_s}, unit: block, by: [model, site, write]}
+  - {<<: *fraction, name: mean_block_fraction, params: {per_unit: ratio}}
+  - {name: dose_advantage, statistic: difference, unit: block, within: [adapter], value: column:delta,
+     by: [model, site, write], arm: {control: false}, against: {dose: true},
+     where: {keys: [write], matching: {dose: true}}}

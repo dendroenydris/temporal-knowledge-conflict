@@ -73,6 +73,8 @@ def register_resolvers() -> None:
     if not OmegaConf.has_resolver("study_run"):
         OmegaConf.register_new_resolver("study_run", lambda study, model, *, _root_: str(
             study_run(Path(_root_.paths.output_dir) / "study", study, model)))
+    if not OmegaConf.has_resolver("first_file"):
+        OmegaConf.register_new_resolver("first_file", lambda *paths: next((p for p in paths if Path(p).is_file()), paths[0]))
 
 
 register_resolvers()

@@ -16,7 +16,12 @@ for study in ${VARIANTS:-${STUDIES:-$default_studies}}; do
     continue
   fi
   models="llama3_8b ministral3_8b qwen35_9b"
-  if [[ "$study" != context_support ]]; then models+=" qwen35_4b"; fi
+  case "$study" in
+    context_support | route_by_gap | write_back | edge_direction) ;;
+    exposure_order) models="llama3_8b ministral3_8b" ;;
+    frozen_frame) models="llama3_8b" ;;
+    *) models+=" qwen35_4b" ;;
+  esac
   select_models $models
   for model in "${run_models[@]}"; do
     python -m src.run study=reanalysis/"$study" model="$model" +study.out_dir="$out/study/reanalysis/$study/$model" "$@"

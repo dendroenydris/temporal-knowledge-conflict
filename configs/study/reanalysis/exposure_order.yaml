@@ -1,0 +1,20 @@
+module: src.reanalysis.exposure_order
+stages: [analyse]
+inputs:
+  rows: ${study_run:learning/count_last_spacing,${model.name}}/rows.jsonl
+  scores: ${study_run:learning/count_last_spacing,${model.name}}/scores.jsonl
+  schedules: null  # For score archives with a separate block, arm, sequence table.
+  estimands: ${paths.root}/configs/study/learning/count_last_spacing.yaml
+schedule_model: null
+matches:
+  suffix: [spacing, suffix]
+  terminal_run: [spacing, suffix, run]
+B: 10000
+seed: 20261121
+endpoints: [strength_by_count_last, separation_by_count_last, strength_last, strength_count,
+            strength_count_last_interaction, strength_spacing, time_separation_last, time_separation_count, separation]
+estimands:
+  - &interaction {name: strength_last_by_spacing, value: {margin: [A, B]}, statistic: did, unit: block,
+     arm: [{last: B, spacing: dispersed, form: valid_time}, {last: B, spacing: compact, form: valid_time}],
+     against: [{last: A, spacing: dispersed, form: valid_time}, {last: A, spacing: compact, form: valid_time}]}
+  - {<<: *interaction, name: separation_last_by_spacing, value: separation}

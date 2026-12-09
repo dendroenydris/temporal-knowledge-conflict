@@ -1,0 +1,17 @@
+module: src.reanalysis.relations
+stages: [analyse]
+inputs:
+  classes: ${study_run:reanalysis/answer_classes,${model.name}}/class_rows.jsonl
+  conflicts: ${study_run:reanalysis/conflict_share,${model.name}}/prompt_states.jsonl
+  support: ${study_run:reanalysis/support,${model.name}}/state_rows.jsonl
+  pairs: ${study_run:reanalysis/support,${model.name}}/boundary_pairs.jsonl
+  joint: null
+  class_estimands: ${paths.root}/configs/study/reanalysis/answer_classes.yaml
+  conflict_estimands: ${paths.root}/configs/study/reanalysis/conflict_share.yaml
+  support_estimands: ${paths.root}/configs/study/reanalysis/support.yaml
+person_properties: [P35, P6, P169, P286, P488, P1037, P1308]
+endpoints: [prospective/far, prospective_strict/away5, undated_scores/undated_margin, undated_scores/adjusted,
+            boundary_offset/offset, boundary_competition/sharpness, prospective_target/at_target,
+            relative_lifts_unselected/lift_other]
+B: 2000
+seed: 20261114

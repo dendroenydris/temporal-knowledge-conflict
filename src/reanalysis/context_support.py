@@ -8,7 +8,7 @@ from src.core.table import score_bank
 from src.core.stats import estimate_row, percentile_interval
 from src.reanalysis.answer_inputs import AnswerInputs
 from src.reanalysis.value_support import FAR, W, tenure_distance
-from src.reanalysis.tables import cells, read, write
+from src.reanalysis.tables import analyse, cells, read
 
 
 def subject_resamples(subjects, B, rng):
@@ -204,7 +204,8 @@ def from_studies(rows, scores, answers):
             pd.DataFrame(responses, columns=[*rows, "score_margin"]))
 
 
-def analyse(cfg, out):
+@analyse
+def analyse(cfg, result):
     a = cfg.study
     if a.inputs.rows:
         rows = read(a.inputs.rows)
@@ -215,7 +216,7 @@ def analyse(cfg, out):
     estimates = adoption(rows, a.arms, B=a.B, seed=a.seed, ridge=a.ridge, bandwidths=a.bandwidths, curve=a.curve)
     if responses is not None and not responses.empty:
         estimates += additivity(responses, a.response_arms, B=a.response_B, seed=a.seed)
-    write(out, estimates)
+    result.rows.extend(estimates)
 
 
 STAGES = {"analyse": analyse}

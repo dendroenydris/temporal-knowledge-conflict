@@ -18,6 +18,7 @@ roster_seed: 20261130-misresolution-calibration
 dose_seed: 104
 margin_limit: 1.0
 margin_screen: null  # e.g. 2.0 adds its own signed (1, 2] clean-margin stratum
+margin_sampling: null  # {cuts: [...], doses: [...], subjects_per_bin: 30}; frozen roster required
 batch: 1
 max_new: 24
 limit: null

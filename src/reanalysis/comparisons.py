@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 from statsmodels.stats.multitest import multipletests
 
-from src.reanalysis.tables import config, write
+from src.reanalysis.tables import analyse, config
 from src.core.stats import (
     SIGNFLIP_ESTIMATORS,
     bootstrap_p,
@@ -144,17 +144,18 @@ def holm(result, family_sizes, *, allow_incomplete=False):
             r["p_holm"] = float(p)
 
 
-def analyse(cfg, out):
+@analyse
+def analyse(cfg, result):
     a = cfg.study
     if not Path(a.inputs.studies).is_dir():
         raise NotADirectoryError(f"study.inputs.studies: {a.inputs.studies}")
-    result = compare(a.inputs.studies, config(a.comparisons) + config(a.checks), config(a.sources), B=a.B, seed=a.seed)
-    unavailable = [f"{r['estimand']} ({r['by']['model']})" for r in result if r["statistic"] == "comparison"]
+    result.rows = compare(a.inputs.studies, config(a.comparisons) + config(a.checks), config(a.sources), B=a.B, seed=a.seed)
+    unavailable = [f"{r['estimand']} ({r['by']['model']})" for r in result.rows if r["statistic"] == "comparison"]
     if unavailable and not cfg.get("require_study_units"):
         raise ValueError("Missing estimate units for: " + ", ".join(unavailable))
-    holm(result, config(a.family_sizes), allow_incomplete=bool(cfg.get("require_study_units")))
-    write(out, result, extra=dict(p_boot=float, p_signflip=float, p_holm=float, signflip_method=str, null=float,
-                                  check=bool, family=str, B_finite=int))
+    holm(result.rows, config(a.family_sizes), allow_incomplete=bool(cfg.get("require_study_units")))
+    result.extra = dict(p_boot=float, p_signflip=float, p_holm=float, signflip_method=str, null=float,
+                                  check=bool, family=str, B_finite=int)
 
 
 STAGES = {"analyse": analyse}

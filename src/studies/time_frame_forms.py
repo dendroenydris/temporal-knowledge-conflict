@@ -26,11 +26,15 @@ CALIBRATION_GRID = (0.0, 0.1, 0.2, 0.4, 0.6, 0.8, 1.0)
 
 
 class Questions(su.Questions):
-    def add(self, state, spec):
+    def add(self, state, spec, *, literal_only=False):
         if spec["form"] == "digit":
             return state
         text, lit = form_text(self.rows[state], spec)
-        sid = f"{state}|{seeded_key(text)[:16]}"
+        if literal_only:
+            end = text.index(lit["Y"]) + len(lit["Y"])
+            lit["Y"] = (end - len(str(spec["literal_year"])), end)
+        key = seeded_key(text, "literal") if literal_only else seeded_key(text)
+        sid = f"{state}|{key[:16]}"
         if sid not in self.rows:
             self._pos[sid] = prompt_positions(self.model, "P1", self.answer.question(text), lit, self.read_span)
             self.rows[sid] = self.rows[state]

@@ -12,11 +12,11 @@ import pandas as pd
 from src.reanalysis.value_support import StatePredictors, SupportFit, nearest_tenure_margin, scored_holders
 from src.core import table
 from src.data.history import history_support
-from src.reanalysis.answer_inputs import answer_class
+from src.reanalysis.answer_inputs import answer_class, answer_score_bank, resolved_answers
 from src.reanalysis.models import binary_cv, binary_cv_scores, interval, random_intercept, subject_mean
-from src.reanalysis.tables import cells, config, read, write
+from src.reanalysis.tables import analyse, cells, config, read
 from src.core.known import applicability
-from src.core.stats import estimate as configured_estimates, estimate_row
+from src.core.stats import estimate_row
 from src.core.stats import percentile_boot, rank_correlation, where
 
 OUTSIDE_RELATIONS = {"unsupported_name", "other_subject", "other_relation", "other_layer1"}
@@ -24,7 +24,8 @@ HOLDER_COLUMNS = dict(eligible=bool, uncertain=bool, named=bool, correct=bool, w
                       known=bool, primary_singleton=bool, distance=int, tenure=int, score=float, strength=float,
                       kernel=float, lift=float,
                       lift_split=float, baseline_split=float)
-STATE_COLUMNS = dict(wrong_period=bool, correct=bool, outside=bool, known=bool, answered_known=bool, gold_lift=float,
+STATE_COLUMNS = dict(wrong_period=bool, correct=bool, outside=bool, known=bool, same_form_known=bool,
+                     answered_known=bool, gold_lift=float,
                      far_margin=float, near_lift_other=float, near_lift_gold=float, near_lift_delta=float,
                      near_distance=int, asked_gap=float, boundary=float, ts=float, gap=float,
                      actual=float, strength=float, kernel=float, additive=float, strength_removed=float,
@@ -59,11 +60,12 @@ def boundary_pairs(panel, years, periods, *, window):
                               wrong_period=error, correct=not error)
 
 
-def build_panel(rows, scores, *, far, window, timelines=None, witness_form=None, swaps=None, tier="primary", bystanders="all"):
+def build_panel(rows, scores, *, far, window, timelines=None, witness_form=None, swaps=None, tier="primary",
+                bystanders="all", strength_far=None):
     """Return the holder panel and the one-row-per-state contrasts derived from it."""
     if rows.row.duplicated().any():
         raise ValueError("support rows need unique row ids in their accompanying scores table")
-    by_row = table.score_bank(scores) | table.score_bank(scores, "holder")
+    by_row = answer_score_bank(rows, scores)
     timeline = defaultdict(lambda: defaultdict(set))
     if timelines is not None:
         for row in timelines.to_dict("records"):
@@ -95,7 +97,7 @@ def build_panel(rows, scores, *, far, window, timelines=None, witness_form=None,
                 U = labels.get("uncertain", r.get("uncertain") or [])
             for holder in G:
                 periods[h][holder].add(y)
-            if r["missing"] or r.get("technical") or r["row"] not in by_row:
+            if r["row"] not in by_row:
                 continue
             if y in states[h, f]:
                 raise ValueError(f"duplicate support state: {h}, {f}, {y}")
@@ -129,7 +131,7 @@ def build_panel(rows, scores, *, far, window, timelines=None, witness_form=None,
             fold = fit.fold_of[subject[h]]
             for y, pair in boundary_pairs(panel, years, periods[h], window=window):
                 yield "boundary_pair", dict(subject=subject[h], model=source_rows[h, f, y]["model"],
-                                            form=f, arm="native", **pair)
+                                            form=f, arm="native", history=h, time=y, **pair)
             witnesses = correct_holders[h, f]
             reference_witnesses = correct_holders.get((h, witness_form or f), set())
             for y, state in years.items():
@@ -141,7 +143,8 @@ def build_panel(rows, scores, *, far, window, timelines=None, witness_form=None,
                 core = dict(wrong_period=state["cls"] == "wrong_period", correct=state["cls"] == "correct")
                 alpha, kernel, lifts = {}, {}, {}
                 for q in cands:
-                    alpha[q] = fit.time_independent_support((h, f, q), exclude_year=y, window=window, far=far)
+                    alpha[q] = fit.time_independent_support((h, f, q), exclude_year=y, window=window,
+                                                            far=far if strength_far is None else strength_far)
                     kernel[q] = fit.kernel_at(h, q, y, fold)
                     terms = predictors.lift_terms(h, f, q, y)
                     lifts[q] = float(np.mean([v for _, v in terms])) if terms else None
@@ -153,7 +156,7 @@ def build_panel(rows, scores, *, far, window, timelines=None, witness_form=None,
                 if g not in cands or len(cands) < 2:
                     continue
                 others = [q for q in cands if q != g]
-                st = dict(row, **core, known=g in reference_witnesses, gold_lift=lifts[g],
+                st = dict(row, **core, known=g in reference_witnesses, same_form_known=g in witnesses, gold_lift=lifts[g],
                           outside=state["cls"] in OUTSIDE_RELATIONS)
                 if core["correct"] or core["wrong_period"]:
                     raw = state["scores"]
@@ -395,8 +398,9 @@ def joint(rows, models, *, B, seed, repeats, folds, strata, extra_models):
             p_rec, lo, hi, _ = percentile_boot(np.arange(len(by_sub)), B, seed, stat=recall)
             results.append(estimate_row("joint_support_model/recall_above_median_correct", by, "share", p_rec, (lo, hi),
                                     n_units=len(by_sub), n_rows=len(group), B=B, seed=seed))
+        known_field = group.same_form_known if group["same_form_known"].notna().any() else group.known
         for label, known in strata.items():
-            subset = group[group.correct.eq(True) | (group.wrong_period.eq(True) & group.known.eq(known))]
+            subset = group[group.correct.eq(True) | (group.wrong_period.eq(True) & known_field.eq(known))]
             yy = subset.wrong_period.to_numpy(int)
             if yy.sum() >= 5 and (yy == 0).sum() >= 5 and subset.subject.nunique() >= 2:
                 for name in ("bd", "ts+gap+bd"):
@@ -448,20 +452,17 @@ def joint(rows, models, *, B, seed, repeats, folds, strata, extra_models):
 
 def swap_scores(rows, scores):
     """Match the two prompt subjects' banks by home history, wording, and dated or undated query."""
-    bank = table.score_bank(scores, "holder") or table.score_bank(scores)
+    bank = table.score_bank(scores) | table.score_bank(scores, "holder")
     return {(r.model, r.history, r.form, int(r.time) if not pd.isna(r.time) else None, r.arm): bank[r.row]
             for r in rows.itertuples() if not r.missing and r.row in bank}
 
 
-def analyse(cfg, out):
-    a = cfg.study
-    extra_estimates, extra_units = [], []
-
+@analyse
+def analyse(cfg, result):
+    a, out = cfg.study, result.out
     def emit(rows, spec):
         if not rows.empty:
-            est, units = configured_estimates(rows, None, config(spec), B=a.B, seed=a.seed)
-            extra_estimates.extend(est)
-            extra_units.extend(units)
+            result.add(rows, config(spec))
 
     if a.inputs.features:
         if a.bystanders != "all":
@@ -471,32 +472,33 @@ def analyse(cfg, out):
         built = defaultdict(list)
         timelines = read(a.inputs.timelines) if a.inputs.timelines else None
         raw_rows = read(a.inputs.rows)
+        if a.inputs.get("outcomes"):
+            raw_rows = resolved_answers(raw_rows, read(a.inputs.outcomes))
         swaps = None
         if a.inputs.swap_rows:
             p = Path(a.inputs.swap_rows)
             swaps = swap_scores(read(p), read(p.with_name("scores.jsonl"), "scores"))
         for kind, record in build_panel(raw_rows, read(a.inputs.scores, "scores"), swaps=swaps,
                                         far=a.far, window=a.window, timelines=timelines, witness_form=a.witness_form,
-                                        tier=a.applicability, bystanders=a.bystanders):
+                                        tier=a.applicability, bystanders=a.bystanders, strength_far=a.get("strength_far")):
             built[kind].append(record)
         table.write(out / "rows.jsonl", built["holder"], "rows", HOLDER_COLUMNS)
         rows = pd.DataFrame(built["state"]) if built["state"] else raw_rows.iloc[:0].copy()
         for denominator in a.outside_denominators:
             panel, units = outside_frames(raw_rows, tier=a.applicability, denominator=denominator)
-            extra_units.extend(units)
+            result.units.extend(units)
             spec = config(a.outside_estimand)
             if denominator != "observed":
                 spec["by"].append("denominator")
             if not panel.empty:
-                est, units = configured_estimates(panel, None, [spec], B=a.B, seed=a.seed)
-                for row in est + units:
+                start = len(result.rows)
+                units = result.add(panel, [spec])
+                for row in result.rows[start:] + units:
                     row["by"] = dict(row["by"])
                     row["estimand"] = f'outside_history/{row["by"].pop("arm")}'
-                extra_estimates.extend(est)
-                extra_units.extend(units)
         if built["baseline"]:
             baseline = pd.DataFrame(built["baseline"])
-            extra_estimates.extend(baseline_estimates(baseline, B=a.B, seed=a.seed))
+            result.rows.extend(baseline_estimates(baseline, B=a.B, seed=a.seed))
             emit(baseline, a.baseline_estimands)
         if built["holder"]:
             tuning, own = lift_frames(pd.DataFrame(built["holder"]), max_distance=a.max_distance,
@@ -511,16 +513,17 @@ def analyse(cfg, out):
             if built[kind]:
                 frame = pd.DataFrame(built[kind])
                 emit(pooled(frame), spec)
+        pd.DataFrame(built["boundary_pair"]).to_json(out / "boundary_pairs.jsonl", orient="records", lines=True,
+                                                     double_precision=15)
     for key in STATE_COLUMNS:
         if key not in rows:
             rows[key] = None
     if rows.empty:
-        write(out, extra_estimates, units=extra_units)
         return
     emit(pooled(rows), a.state_estimands)
-    result = joint(rows, a.models, B=a.B, seed=a.joint_seed, repeats=a.repeats, folds=a.folds,
+    rows.to_json(out / "state_rows.jsonl", orient="records", lines=True, double_precision=15)
+    result.rows[:0] = joint(rows, a.models, B=a.B, seed=a.joint_seed, repeats=a.repeats, folds=a.folds,
                     strata=a.joint_strata, extra_models=a.joint_extra_models)
-    write(out, result + extra_estimates, units=extra_units)
 
 
 STAGES = {"analyse": analyse}

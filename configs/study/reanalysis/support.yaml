@@ -3,10 +3,12 @@ stages: [analyse]
 inputs:
   rows: ${study_run:answers/planning_labels,${model.name}}/rows.jsonl
   scores: ${study_run:answers/planning_labels,${model.name}}/scores.jsonl
+  outcomes: null  # Completion and primary labels if stored separately from candidate scores.
   swap_rows: ${study_run:answers/subject_swap,${model.name}}/rows.jsonl
   timelines: ${paths.data_dir}/support/wikidata_layer1_1990_2024.v3.jsonl
   features: null
 far: 4
+strength_far: 1
 bystanders: all  # all, hi or lo by reference-year score
 window: 5
 witness_form: year_last

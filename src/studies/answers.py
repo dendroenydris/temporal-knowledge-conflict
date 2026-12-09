@@ -10,7 +10,7 @@ from scipy.special import expit
 
 from src.reanalysis.answer_inputs import answer_class
 from src.core import table
-from src.core.known import applicability
+from src.core.known import applicability, completed_answer
 from src.core.answer import Answer, FORMS, Reader, relation
 from src.core.answer.classify import MentionParser, classify_conflict, logsumexp, score_support
 from src.core.answer.parse import extract_answer, parse_recall
@@ -306,8 +306,8 @@ def witnesses(rows, material, support, thresholds, tier):
 def support_scores(model, rows, support, e):
     """Scores of every alias of each holder of the history after each dated census question (kind surface), their
     logsumexp per holder (kind holder) and of the answer as emitted (kind emitted)."""
-    dated = [r for r in rows if r["state_kind"] == "annual" and r["time"] is not None and not r["missing"]
-             and not r["excluded"]]
+    dated = [r for r in rows if r["state_kind"] == "annual" and r["time"] is not None
+             and completed_answer(r) and r["text"] and not r["excluded"]]
     ids = {q for r in dated for q in r["inventory"]}
     labels = {q: x for h in support.values() for q, x in h.labels.items()}
     catalog = name_surfaces(ids, list(e.inputs.catalog_names), fallback=identity_names(support), labels=labels)
@@ -319,7 +319,8 @@ def support_scores(model, rows, support, e):
                  model.tokenize(r["prompt"]), r["inventory"]) for r in part]
         score_support(model, jobs, catalog, fmt.emitted, rows_per_batch=1024)
         for r, (x, _, _) in zip(part, jobs):
-            out += support_score_records(r["row"], x["support_surfaces"], x["emitted"])
+            if x["emitted"] is not None:
+                out += support_score_records(r["row"], x["support_surfaces"], x["emitted"])
     return out
 
 
@@ -409,7 +410,11 @@ def run(cfg, out):
     rows, values = run_text(model, jobs, out, run_info(cfg), batch=e.batch, extra=EXTRA)
     if not e.forms and not e.inputs.planning:
         return
-    table.write(out / "scores.jsonl", values + support_scores(model, rows, support, e), "scores")
+    support_values = support_scores(model, rows, support, e)
+    emitted = {r["row"] for r in support_values if r["kind"] == "emitted"}
+    dated = {r["row"] for r in rows if r["state_kind"] == "annual" and r["time"] is not None}
+    table.write(out / "scores.jsonl", [r for r in values if r["row"] not in dated or r["row"] in emitted]
+                + support_values, "scores")
     witnesses(rows, materials, support, e.recognition, e.tier)
     table.write(out / "rows.jsonl", rows, "rows", EXTRA)
 

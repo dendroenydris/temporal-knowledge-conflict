@@ -184,7 +184,7 @@ def reference_geometry(G, w):
             "tenure": wy["tenure"]}
 
 
-def boundary(mp, geo, T_ref, t_of=None, lo_y=None, hi_y=None, g=None):
+def boundary(mp, geo, T_ref, t_of=None, lo_y=None, hi_y=None, g=None, *, brackets=False):
     """Fit the gold-to-other step over valid cells on the oriented time coordinate."""
     t_of = t_of or (lambda y: geo["sg"] * (y - geo["e"]))
     lo_y = geo["m_g"] if lo_y is None else lo_y
@@ -211,9 +211,13 @@ def boundary(mp, geo, T_ref, t_of=None, lo_y=None, hi_y=None, g=None):
         d_lo = -INF
     tT, b_lo, b_hi = t_of(T_ref), min(B), max(B)
     wrong = "yes" if b_hi < tT else "no" if b_lo > tT else "undetermined"
-    return {"B": B, "hull": [b_lo, b_hi], "misfit": mn, "delta": [d_lo, d_hi], "left_open": left, "right_open": right,
+    fit = {"B": B, "hull": [b_lo, b_hi], "misfit": mn, "delta": [d_lo, d_hi], "left_open": left, "right_open": right,
             "T_wrong_side": wrong, "overshoot": [tT - b_hi, tT - b_lo], "zone_in_domain": t[0] <= 0 and t[-1] >= g + 1,
             "n_valid": len(D), "transitions": [[p[0], q[0]] for p, q in zip(D, D[1:]) if mp[p[1]] != mp[q[1]]]}
+    if brackets:
+        i, j = cands.index(b_lo), cands.index(b_hi)
+        fit["brackets"] = t[i - 1] if i else -INF, t[j] if j < len(t) else INF
+    return fit
 
 
 def wrong_period_target(gold, correct, year, holder, answer):

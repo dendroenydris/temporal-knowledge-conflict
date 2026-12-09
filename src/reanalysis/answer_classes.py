@@ -10,12 +10,12 @@ from src.data.history import read_support
 from src.reanalysis.answer_inputs import AnswerInputs
 from src.reanalysis.value_support import FAR, W, scored_holders, tenure_distance
 from src.reanalysis.models import auc_interval, binary_cv, grouped_scores, interval, subject_mean
-from src.reanalysis.tables import cells, config, read, write
+from src.reanalysis.tables import analyse, cells, config, read
 from src.reanalysis.time_errors import COLUMNS as TIME_ERROR_COLUMNS, time_error_rows
 from src.utils.formats import read_jsonl
 from sklearn.metrics import cohen_kappa_score
 
-from src.core.stats import estimate as estimate_grouped, estimate_row, wilson_interval, within_subject_slope
+from src.core.stats import estimate_row, wilson_interval, within_subject_slope
 
 FEATURES = dict(category=str, history_accuracy=float, boundary=float, ts=float, gap=float, undated_gap=float,
                 answer_key=str, holder_scores=dict, answer_margin=float, verdict=str, second_verdict=str,
@@ -265,27 +265,31 @@ def from_answers(answers):
     return pd.DataFrame.from_records(records) if records else pd.DataFrame(columns=columns)
 
 
-def analyse(cfg, out):
-    a = cfg.study
-    native = None if a.inputs.rows else AnswerInputs(a.inputs.answers, a.inputs.answer_scores)
+@analyse
+def analyse(cfg, result):
+    a, out = cfg.study, result.out
+    native = None if a.inputs.rows else AnswerInputs(a.inputs.answers, a.inputs.answer_scores,
+                                                    outcomes=a.inputs.get("outcomes"))
     rows = read(a.inputs.rows) if native is None else from_answers(native)
     for column in FEATURES:
         if column not in rows:
             rows[column] = None
     rows = rows[rows.missing.isna()]
-    result = []
+    rows[["model", "form", "unit", "subject", "history", "time", "arm", "category"]].to_json(
+        out / "class_rows.jsonl", orient="records", lines=True)
+    result.extra = dict(count=int)
     for _, frame in cells(rows, ("model",)):
-        result.extend(two_forms(frame, a.dated_forms, in_history=a.in_history, complete=a.margin_complete,
+        result.rows.extend(two_forms(frame, a.dated_forms, in_history=a.in_history, complete=a.margin_complete,
                                 B=a.B, seed=a.seed, repeats=a.repeats, folds=a.folds))
         for by, part in cells(pd.concat([frame, frame.assign(form="pooled")], ignore_index=True)):
-            result.extend(class_cells(part, by, a.categories))
-            result.extend(predict(part, by, a.models, B=a.B, seed=a.seed, repeats=a.repeats,
+            result.rows.extend(class_cells(part, by, a.categories))
+            result.rows.extend(predict(part, by, a.models, B=a.B, seed=a.seed, repeats=a.repeats,
                                   folds=a.folds, include=a.complete))
-    result.extend(estimate_grouped(rows, None, config(a.category_estimands), B=a.B, seed=a.seed)[0])
+    result.add(rows, config(a.category_estimands), keep_units=False)
     raw = read(a.inputs.nonanswers) if a.inputs.nonanswers else pd.DataFrame(native.annual) if native else None
     if raw is not None and not raw.empty:
-        result.extend(nonanswers(raw, a.nonanswers))
-    result.extend(label_audits(audit_labels(a.inputs)))
+        result.rows.extend(nonanswers(raw, a.nonanswers))
+    result.rows.extend(label_audits(audit_labels(a.inputs)))
     if a.inputs.time_errors:
         temporal = read(a.inputs.time_errors)
     elif a.inputs.timelines:
@@ -296,8 +300,7 @@ def analyse(cfg, out):
     else:
         temporal = None
     if temporal is not None:
-        result.extend(time_errors(temporal, a.time_error_metrics, B=a.audit_B, seed=a.audit_seed))
-    write(out, result, extra=dict(count=int))
+        result.rows.extend(time_errors(temporal, a.time_error_metrics, B=a.audit_B, seed=a.audit_seed))
 
 
 STAGES = {"analyse": analyse}

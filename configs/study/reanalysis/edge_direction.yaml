@@ -1,0 +1,7 @@
+module: src.reanalysis.edge_direction
+stages: [analyse]
+inputs:
+  rows: ${study_run:time_write/scan,${model.name}}/rows.jsonl
+  additional: null
+B: 10000
+seed: 20261209
