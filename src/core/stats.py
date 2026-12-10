@@ -208,6 +208,14 @@ def divide(num, den, *, positive=False):
         return np.where(den > 0 if positive else den != 0, np.divide(num, den), np.nan)
 
 
+def bootstrap_ratios(parts, B, seed, floor=0):
+    """Full-sample and paired bootstrap ratios from adjacent (numerator, denominator) columns, one row per unit."""
+    W = bootstrap_unit_weights([None] * len(parts), B, np.random.default_rng(seed))
+    sums = W @ np.asarray(parts, dtype=float)
+    num, den = sums[:, ::2], sums[:, 1::2]
+    return np.where(abs(den) >= floor * len(parts), divide(num, den), np.nan)
+
+
 def percentile_boot(values, B: int, rng, *, weights=None, strata=None, stat=None):
     """(estimate, lo, hi, [B] draws) of the (weighted) mean of one value per unit, or of stat(values), with a 95%
     percentile interval over unit resamples (within `strata`); `rng` a Generator or a seed. None without units."""

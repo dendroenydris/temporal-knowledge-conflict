@@ -1,0 +1,8 @@
+defaults:
+  - /study/time_route/templama_matched@_here_
+  - _self_
+name: templama_position
+dataset_dir: ${paths.data_dir}/templama_position
+relation_quotas: ${.position_relations}
+position_relations: {P39: null, P39_inverse: null}
+same_relation_demonstrations: [P39_inverse]

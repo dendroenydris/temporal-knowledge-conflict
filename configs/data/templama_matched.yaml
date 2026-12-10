@@ -1,0 +1,5 @@
+defaults:
+  - templama
+  - _self_
+splits: [test, train, val]
+output_dir: ${paths.data_dir}/templama_matched

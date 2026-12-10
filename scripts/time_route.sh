@@ -3,9 +3,10 @@
 # Example: VARIANTS="route_cube heads" scripts/time_route.sh
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
-ensure_data
 thesis_models() {
   case "$1" in
+    templama_access) echo llama31_8b_base llama3_8b_base llama3_8b ;;
+    templama_matched | templama_office | templama_position) echo llama31_8b_base llama3_8b ;;
     composition | record_views | site_allocation_patch) echo llama3_8b ministral3_8b ;;
     heads | site_templates | site_template_route | site_learned | site_order_patch | content_formation | content_routing | record_witness | episode_witness) echo llama3_8b ;;
     heads_screen) echo ministral3_8b qwen35_9b ;;
@@ -15,6 +16,17 @@ thesis_models() {
 }
 for variant in ${VARIANTS:-route_cube time_mean displacement transfer composition site_scan site_band site_profile site_templates site_template_route heads heads_screen site_learned site_criterion site_order_patch site_allocation_patch site_candidates stem_dependence record_views content_formation content_routing record_witness episode_witness}; do
   select_models $(thesis_models "$variant")
+  if [[ "$variant" == templama_* ]]; then
+    data=templama
+    case "$variant" in
+      templama_matched | templama_position) data=$variant ;;
+    esac
+    if [[ " $* " != *" study.stages=[estimate] "* && ! -f "${TKC_DATA_DIR:-data}/$data/manifest.json" ]]; then
+      bash scripts/build_data.sh "data=$data" ${upstream_args[@]+"${upstream_args[@]}"}
+    fi
+  else
+    ensure_data
+  fi
   for model in "${run_models[@]}"; do
     if [[ "$variant" == composition && "$model" =~ ^qwen35_(9b|4b)$|_hybrid$ ]]; then
       echo "== time_route/composition $model (requires attention edge cuts)"

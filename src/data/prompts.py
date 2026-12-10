@@ -1,11 +1,12 @@
 """Question rendering from configs/prompts/questions.yaml for annual (P0/P1/Pn), recall, recognition, and time-cue forms."""
 from __future__ import annotations
 
+import random
 from collections.abc import Mapping
 from pathlib import Path
 
 from src.data.aliases import answer_key
-from src.utils.hashing import seeded_key
+from src.utils.hashing import seeded_int, seeded_key
 
 FORMS = ("P0", "P1", "Pn")
 DEFAULT_TEMPLATES = Path(__file__).resolve().parents[2] / "configs/prompts/questions.yaml"
@@ -54,9 +55,9 @@ def recognition_question(templates: Mapping, pid: str, *, role: str, subject: st
 def completion_query(templates, row):
     """Year-first completion and exact character spans of its anchor and subject."""
     year, subject = str(row["year"]), row["subject_surface"]
-    text = relation_text(templates, "completion", row["property_pid"],
+    text = row["text"] if templates is None else relation_text(templates, "completion", row["property_pid"],
                                                   role=row.get("role") or "", subject=subject, year=year)
-    prefix = f"In {year}, "
+    prefix = f"In {year}, " + row.get("subject_prefix", "")
     start = len(prefix)
     if not text.startswith(prefix + subject):
         raise ValueError("completion template must start with the year and subject")
@@ -88,6 +89,25 @@ def completion_examples(rows, target, years, holders, canon, dictionary, seed):
             if len(out) == 5:
                 return out
     raise ValueError(f"fewer than five eligible demonstrations for {target['history_id']}")
+
+
+def sampled_completion_examples(rows, pool, reference, canon, seed, *, exclude_year=True, same_relation=False):
+    """Draw five singletons from other subjects and the requested relation pool."""
+    rng = random.Random(seeded_int(seed, "demos", reference, digits=16))
+    target = rows[reference]
+    fields = ("year", "subject_id") if exclude_year else ("subject_id",)
+    valid = lambda k: ((rows[k]["property_pid"] == target["property_pid"]) == same_relation
+                       and all(rows[k][f] != target[f] for f in fields))
+    chosen = {}
+    for _ in range(1000 if pool else 0):
+        if valid(k := rng.choice(pool)):
+            chosen[k] = None
+            if len(chosen) == 5:
+                break
+    keys = list(chosen)
+    if len(keys) < 5:
+        keys += rng.sample([k for k in pool if k not in chosen and valid(k)], 5 - len(keys))
+    return [(rows[k], canon[rows[k]["applicability"]["applicable_ids"][0]]) for k in keys]
 
 
 def with_answer_format(question: str, suffix: str | None) -> str:

@@ -1,0 +1,5 @@
+defaults:
+  - templama_matched
+  - _self_
+position_holders: true
+output_dir: ${paths.data_dir}/templama_position

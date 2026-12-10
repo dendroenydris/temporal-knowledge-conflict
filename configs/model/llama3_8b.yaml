@@ -12,6 +12,6 @@ system_message: null
 chat_template_kwargs: {}
 tokenizer_kwargs: {}
 end_of_turn_id: 128009        # <|eot_id|>
-stop_token_ids: [128009]      # eos and <|eot_id|>
+stop_token_ids: ${oc.select:study.llama3_8b_stop_token_ids,[128009]}
 forbidden_input_ids: []
 forbidden_generated_ids: []

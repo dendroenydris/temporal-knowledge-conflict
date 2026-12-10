@@ -21,6 +21,7 @@ inputs:
   name_caches: ["${paths.data_dir}/metadata/names/holder.json",
                 "${paths.data_dir}/metadata/names/lenient.json"]
   rows: null           # estimate: rows of another run (default: this run's)
+  reference_ids: null  # relation screen: JSON list of focal reference IDs, leaving native peers unrestricted
 form: year_first
 known: true            # units from the model's answer labels (false: from the questions; the natives requalify)
 source: time           # what the cells write: the other year's states (time) or the history's time mean (time_mean)
@@ -60,4 +61,5 @@ access_estimands:
      denominator: {arm: access_full, against: null, value: column:access_sum}, params: {min_abs_mean_denominator: 0.05}}
   - {name: access_gain_sum, arm: access_full, value: column:access_sum}
   - {name: access_interaction, arm: access_full, value: column:access_interaction}
+  - {<<: *gains, name: cube_on_access_readout, arm: {arm: [native, S_only, direct_only, mid_only, time]}, against: access_none}
   - {<<: *gains, name: access_full_string_gain, value: {margin: [base, source]}}

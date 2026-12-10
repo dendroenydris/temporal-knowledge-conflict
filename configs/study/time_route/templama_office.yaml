@@ -1,0 +1,7 @@
+defaults:
+  - /study/time_route/templama_access@_here_
+  - _self_
+name: templama_office
+# Replace the inherited mapping rather than merging its relation keys.
+relation_quotas: ${.office_relation_quotas}
+office_relation_quotas: {P6: 32, P286: 32, P488: 32}

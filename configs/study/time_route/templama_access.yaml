@@ -1,0 +1,50 @@
+defaults:
+  - /study/time_route/route_cube@_here_
+  - _self_
+name: templama_access
+llama3_8b_stop_token_ids: [128001, 128009]
+dataset_dir: ${paths.data_dir}/templama
+inputs:
+  materials: ["${study.dataset_dir}"]
+  known: null
+  support: "${study.dataset_dir}/support.jsonl"
+  dictionary: "${study.dataset_dir}/identity-dictionary.json"
+  name_caches: ["${study.dataset_dir}/names.json"]
+known: false
+wrong_period: false
+positive_controls: false
+year_last: false
+access_restrictions: true
+seed_key: templama-access-20261210
+batch: 8
+max_new: 24
+B: 2000
+sample_demonstrations: true
+relation_quotas: {P39: 64, P54: 32, P108: 16, P127: 16}
+native_batch: 32
+confirm_max_new: 0
+directions: [0]
+access_competitor: first_other_in_schedule
+estimate_by_relation: true
+cube_gain_sums: true
+estimands:
+  - &cube {name: cube_margin, statistic: mean, value: {margin: [source, base]},
+     arm: {arm: [native, time, S_only, S_removed, direct_only, direct_removed, mid_only, mid_removed]}, by: [arm]}
+  - {<<: *cube, name: cube_gain, statistic: difference, against: native}
+  - &cube_share {name: cube_subject_share, statistic: ratio, value: {margin: [source, base]},
+     arm: S_only, against: native, denominator: {arm: native, against: null, value: column:cube_sum},
+     params: {min_abs_mean_denominator: 0.05}}
+  - {<<: *cube_share, name: cube_subject_share_with_mid,
+     denominator: {arm: native, against: null, value: column:cube_sum_with_mid}}
+access_estimands:
+  - &margin {name: access_margin, statistic: ratio, value: column:alias_margin,
+     arm: {arm: [access_none, access_subject, access_final, access_both, access_full]}, by: [arm],
+     params: {per_unit: rows}}
+  - {<<: *margin, name: access_gain, arm: {arm: [access_subject, access_final, access_both, access_full]},
+     against: access_none}
+  - &share {name: access_subject_share, statistic: ratio, value: column:alias_margin,
+     arm: access_subject, against: access_none, denominator: {arm: access_full, against: null, value: column:access_sum},
+     params: {per_unit: sum}}
+  - {<<: *share, name: access_subject_share_subject_weighted, params: {min_abs_mean_denominator: 0.05}}
+  - {<<: *margin, name: access_gain_sum, arm: access_full, value: column:access_sum, by: []}
+  - {<<: *margin, name: access_interaction, arm: access_full, value: column:access_interaction, by: []}

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from functools import cache, cached_property, partial
+from functools import cache, cached_property, lru_cache, partial
 from pathlib import Path
 
 import numpy as np
@@ -30,7 +30,8 @@ class Questions:
 
     def __init__(self, model, materials, *, template="P1", instruction=None, read="after_time", year="digits", cue=None,
                  answer_format="default", name_caches=(), histories=None, read_span="body_plus_final", collision=True,
-                 dictionary=None, key=lambda r: r["state_id"], completion_years=None, completion_seed=0):
+                 dictionary=None, key=lambda r: r["state_id"], completion_years=None, completion_seed=0,
+                 sample_demonstrations=False, share_demonstrations_by_history=False, same_relation_demonstrations=()):
         from src.data.prompts import AnswerFormat, load_templates
         self.model, self.template, self.instruction, self.read_rule, self.year = model, template, instruction, read, year
         self.read_span, self.collision, self.name_caches = read_span, collision, name_caches
@@ -43,7 +44,20 @@ class Questions:
         self.answer = AnswerFormat(answer_format)
         self.completion_years, self.completion_seed = completion_years, completion_seed
         self.completion_templates = load_templates() if completion_years is not None else None
-        self.raw = bool(completion_years is not None or model.raw_prompt)
+        self.sample_demonstrations = sample_demonstrations
+        self.demo_reference = {}
+        if sample_demonstrations:
+            self.relation_demo_pools = {pid: [] for pid in same_relation_demonstrations}
+            self.demo_pool = []
+            for k, r in self.rows.items():
+                if len(r["applicability"]["applicable_ids"]) == 1:
+                    self.relation_demo_pools.get(r["property_pid"], self.demo_pool).append(k)
+            if share_demonstrations_by_history:
+                for k, row in self.rows.items():
+                    h = row["history_id"]
+                    self.demo_reference[h] = min(k, self.demo_reference.get(h, k))
+            self.pos = lru_cache(maxsize=2048)(self.pos)
+        self.raw = bool(completion_years is not None or sample_demonstrations or model.raw_prompt)
         self.stop_text = self.end_of_line if self.raw else self.answer.stop_text(model.tokenizer)
         self._demos = {}
         self.cue, self._pos = cue, {}
@@ -60,21 +74,33 @@ class Questions:
         from src.core.answer.resolve import Resolver
         return Resolver(plans.name_table(self.histories, self.inv, self.name_caches))
 
+    def row(self, sid):
+        return self.rows[sid] if sid in self.rows else self.rows[sid.rsplit("~", 1)[-1]]
+
     def pos(self, sid):
         if sid not in self._pos:
             from src.interventions import prompt_positions, schedule_literals
-            row = self.rows[sid]
-            if self.completion_templates is not None:
-                from src.data.prompts import completion_examples, completion_query
+            row = self.row(sid)
+            if self.completion_templates is not None or self.sample_demonstrations:
+                from src.data.prompts import completion_examples, completion_query, sampled_completion_examples
                 h = row["history_id"]
+                if self.sample_demonstrations:
+                    h = self.demo_reference.get(h, sid.split("~", 1)[0])
                 if h not in self._demos:
-                    demos = completion_examples(self.rows.values(), row, self.completion_years[h], self.holders(sid),
-                                                self.canon, self.dictionary, self.completion_seed)
+                    if self.sample_demonstrations:
+                        pool = self.relation_demo_pools.get(row["property_pid"])
+                        demos = sampled_completion_examples(
+                            self.rows, self.demo_pool if pool is None else pool, h, self.canon, self.completion_seed,
+                            exclude_year=not self.demo_reference, same_relation=pool is not None)
+                    else:
+                        demos = completion_examples(self.rows.values(), row, self.completion_years[h], self.holders(sid),
+                                                    self.canon, self.dictionary, self.completion_seed)
                     self._demos[h] = "".join(f"{completion_query(self.completion_templates, d)[0]} {a}.\n"
                                              for d, a in demos)
                 text, spans = completion_query(self.completion_templates, row)
                 pos = prompt_positions(self.model, "P0", text, spans, self.read_span, prefix=self._demos[h], raw=True)
-                self._pos[sid] = pos
+                if not self.sample_demonstrations:
+                    self._pos[sid] = pos
                 return pos
             text = instruction_text(row["text"], self.instruction) if self.instruction else row["text"]
             lit = schedule_literals({**row, "text": text})
@@ -115,14 +141,14 @@ class Questions:
         return self.model.continuation_ids(self.ids(sid), (" " if self.raw else "") + text)
 
     def holders(self, sid) -> set:
-        return {c["candidate_id"] for c in self.inv[self.rows[sid]["history_id"]]["historical"]}
+        return {c["candidate_id"] for c in self.inv[self.row(sid)["history_id"]]["historical"]}
 
     def read(self, sid, tokens, done, extra=(), resolver=None) -> dict:
         """Generated answer columns, including the reason a readout is unusable."""
         from src.core.answer.classify import score_answer
         if set(tokens) & set(self.model.forbidden_generated_ids):
             return {"done": done, "missing": "mode_violation"}
-        text, row = self.answer_text(tokens), self.rows[sid]
+        text, row = self.answer_text(tokens), self.row(sid)
         s = score_answer(text, dictionary=self.dictionary, holders=self.holders(sid) | {x for x in extra if x},
                          resolver=resolver or self.resolver, applicability=row["applicability"],
                          answer_format=self.answer.name, truncated=not done, subject=row.get("subject_surface"))

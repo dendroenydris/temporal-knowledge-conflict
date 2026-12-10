@@ -4,6 +4,9 @@
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 kind=offline
+if [[ "${1:-}" == data=templama || "${1:-}" == data=templama_matched || "${1:-}" == data=templama_position ]]; then
+  exec python -m src.run "$@"
+fi
 overrides=()
 for arg in "$@"; do
   case "$arg" in

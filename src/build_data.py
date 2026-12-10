@@ -7,7 +7,7 @@ from collections import Counter
 from pathlib import Path
 
 from src.data import prompts
-from src.data import applicability, bundle as bundle_mod, cohort, materials, package, rebound, reference_rule
+from src.data import applicability, bundle as bundle_mod, cohort, materials, package, rebound, reference_rule, templama
 from src.data.excluded_subjects import EXCLUDED_SUBJECTS
 from src.data.history import read_support
 from src.data.live import fetch_snapshot
@@ -242,9 +242,28 @@ def build_reserve(config: dict) -> dict:
                   inputs={**_bundle_inputs(config), **_input_hashes(config["facts"], config["subjects"], support_path)}, counts=counts)
 
 
+
+def build_templama(config: dict) -> dict:
+    from urllib.request import urlretrieve
+
+    splits = config.get("splits", ["test"])
+    if not splits or len(set(splits)) != len(splits) or set(splits) - {"train", "val", "test"}:
+        raise ValueError("TempLAMA splits must be a nonempty list of distinct public split names")
+    sources = {s: Path(config["source"].format(split=s)) for s in splits}
+    for split, source in sources.items():
+        if not source.exists():
+            source.parent.mkdir(parents=True, exist_ok=True)
+            pending = source.with_suffix(".pending")
+            urlretrieve(config["url"].format(split=split), pending)
+            pending.replace(source)
+    rows = {s: read_jsonl(p) for s, p in sources.items()}
+    files, counts = templama.convert(rows, position_holders=config.get("position_holders", False))
+    return _write(Path(config["output_dir"]), files, config=config, inputs=_input_hashes(*sources.values()),
+                  counts={"source_rows": sum(map(len, rows.values())), **counts})
+
 STEPS = {"download": build_download, "source": build_source, "bundle": build_bundle, "cohort": build_cohort,
          "materials": build_materials, "support": build_support, "rebound": build_rebound,
-         "reserve": build_reserve, "metadata": build_metadata}
+         "reserve": build_reserve, "metadata": build_metadata, "templama": build_templama}
 
 
 def run(step: str, config: dict) -> dict:

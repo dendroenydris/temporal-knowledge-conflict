@@ -1,0 +1,5 @@
+step: templama
+splits: [test]
+url: https://storage.googleapis.com/gresearch/templama/{split}.json
+source: ${paths.data_dir}/source/{split}.json
+output_dir: ${paths.data_dir}/templama

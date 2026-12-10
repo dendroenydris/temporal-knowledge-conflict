@@ -91,7 +91,7 @@ def history_support(row: dict) -> HistorySupport:
                      {q for y in years.values() for q in (*y.applicable, *y.uncertain, *y.incumbent)})
     dated = {y: set(s.applicable) for y, s in years.items()}
     intervals = _intervals(row, holders, dated)
-    return HistorySupport("layer1:" + row["fact_id"], row["subject_qid"], row["property_pid"], years, tuple(holders),
+    return HistorySupport(row.get("history_id") or "layer1:" + row["fact_id"], row["subject_qid"], row["property_pid"], years, tuple(holders),
                           intervals, tuple(_handovers(intervals, dated)), dict(row.get("statement_holders", {})),
                           dict(row.get("identity_aliases", {})), (row.get("year_start"), row.get("year_end")),
                           row.get("subject_label"))

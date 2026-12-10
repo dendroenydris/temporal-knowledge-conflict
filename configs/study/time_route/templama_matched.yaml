@@ -1,0 +1,11 @@
+defaults:
+  - /study/time_route/templama_access@_here_
+  - _self_
+name: templama_matched
+dataset_dir: ${paths.data_dir}/templama_matched
+inputs:
+  screen_run: null  # estimate-only replay from the saved model run
+# Null means exhaust the relation's focal reference list.
+relation_quotas: ${.matched_relations}
+matched_relations: {P39: null, P6: null, P488: null}
+matched_shares: [access_subject_share, cube_subject_share, cube_subject_share_with_mid]

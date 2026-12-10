@@ -1,0 +1,19 @@
+module: src.studies.annual_composition
+name: templama_composition
+stages: [plan, run, estimate]
+inputs:
+  materials: ["${paths.data_dir}/templama"]
+  support: ${paths.data_dir}/templama/support.jsonl
+  dictionary: ${paths.data_dir}/templama/identity-dictionary.json
+  name_caches: ["${paths.data_dir}/templama/names.json"]
+  rows: null
+template: P0
+seed_key: templama-composition-20261210
+sample_fraction: 0.18
+unit_size: 256
+batch: 32
+max_new: 24
+completion_stop_token_ids: [128001]
+B: 2000
+seed: 20261210
+out_dir: null
